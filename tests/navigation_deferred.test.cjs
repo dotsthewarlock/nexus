@@ -27,7 +27,7 @@ for(const forbidden of [
 ]){
  assert.doesNotMatch(app,forbidden,'Deferred navigation code must not execute');
 }
-assert.match(html,/dashboard\.js\?v=030a1/);
+assert.match(html,/dashboard\.js\?v=031a1/);
 assert.match(publish,/cp dashboard\.css dashboard\.js classic-board\.html site\//);
 assert.doesNotMatch(publish,/cp dashboard\.css dashboard\.js destinations\.js routing\.js/);
 assert.match(html,/id="detailDialog"/);

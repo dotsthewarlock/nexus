@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f7f9fb">
   <meta name="description" content="Nexus Windsor–Detroit border inspection waits, both directions and three crossings.">
   <title>Nexus - Commuter · Border inspection waits</title>
-  <link rel="stylesheet" href="./dashboard.css?v=030a1">
+  <link rel="stylesheet" href="./dashboard.css?v=031a1">
 </head>
 <body>
 <main class="app-shell" id="main">
@@ -116,7 +116,8 @@
 <dialog id="sourceDialog" class="settings-screen" aria-labelledby="sourceTitle">
  <div class="settings-body"><header class="sheet-header"><h2 id="sourceTitle" tabindex="-1">Source health</h2><button id="sourceClose" class="icon-button" type="button" aria-label="Close source health">×</button></header>
  <p>Agency observation age determines comparison eligibility; checking a source does not make its reports current.</p>
- <details open class="detail-disclosure"><summary>Source checks and snapshot timestamps</summary><div id="diagnosticBody" class="diagnostics">No official snapshot loaded.</div></details></div>
+ <details open class="detail-disclosure"><summary>Source checks and snapshot timestamps</summary><div id="diagnosticBody" class="diagnostics">No official snapshot loaded.</div></details>
+ <section><h3>Local diagnostics</h3><p>Copy a bounded, sanitized session report for troubleshooting. Nothing is sent automatically.</p><button id="copyDiagnostics" class="secondary-button" type="button">Copy diagnostics</button><p id="diagnosticExportStatus" role="status" class="detail-note"></p><textarea id="diagnosticExport" class="diagnostic-export" aria-label="Sanitized diagnostics to copy" rows="8" readonly hidden></textarea></section></div>
 </dialog>
 <dialog id="cameraDialog" class="camera-modal" aria-labelledby="cameraTitle">
  <div class="sheet-body"><header class="sheet-header"><div><h2 id="cameraTitle" tabindex="-1">Crossing camera</h2><p id="cameraSubtitle" class="detail-note"></p></div><button id="closeCamera" class="icon-button" aria-label="Close and stop camera" type="button">×</button></header>
@@ -127,7 +128,7 @@
  <div class="camera-controls"><button id="cameraRetry" class="secondary-button" type="button">Reload camera</button><a id="officialCamera" class="secondary-link" target="_blank" rel="noopener noreferrer">Official operator</a></div>
  <p class="detail-note">Close to return to crossing details, schedules and source reports.</p></div>
 </dialog>
-<script src="./decision.js?v=030a1"></script>
-<script type="module" src="./dashboard.js?v=030a1"></script>
+<script src="./decision.js?v=031a1"></script>
+<script type="module" src="./dashboard.js?v=031a1"></script>
 </body>
 </html>

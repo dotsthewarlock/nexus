@@ -26,7 +26,7 @@ def setup(page,data,classic=False):
   model=(ROOT/'modules/observations.mjs').read_text().replace('export ','')
   # Same module body, lexical import alias; transport and MIME are separate gates.
   dashboard=(ROOT/'dashboard.js').read_text();dashboard=re.sub(r'^import[^\n]*\n','',dashboard,flags=re.M)
-  extra='\n'.join((ROOT/'modules'/name).read_text().replace('export ','') for name in ('presentation.mjs','media.mjs'))
+  extra='\n'.join((ROOT/'modules'/name).read_text().replace('export ','') for name in ('presentation.mjs','media.mjs','diagnostics.mjs'))
   page.add_script_tag(content='(()=>{'+model+'\n'+extra+'\nconst classifyObservation=classify;\n'+dashboard+'\n})();')
   page.locator('.wait-cell').first.wait_for()
  return errors

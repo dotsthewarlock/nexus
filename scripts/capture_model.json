@@ -1,0 +1,27 @@
+{
+  "schema": "nexus-shadow-model-v1",
+  "trained_through": "2026-12-03T04:23:09Z",
+  "sources": {
+    "cbp": {
+      "model": null,
+      "train_count": 2,
+      "holdout_count": 2,
+      "confidence": "insufficient_evidence",
+      "training": []
+    },
+    "cbsa": {
+      "model": null,
+      "train_count": 11,
+      "holdout_count": 6,
+      "confidence": "insufficient_evidence",
+      "training": []
+    },
+    "dwt": {
+      "model": null,
+      "train_count": 3,
+      "holdout_count": 2,
+      "confidence": "insufficient_evidence",
+      "training": []
+    }
+  }
+}

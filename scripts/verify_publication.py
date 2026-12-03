@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 MAX_RESPONSE_BYTES = 1_500_000
 DASHBOARD_ASSETS = ('dashboard.css', 'dashboard.js', 'decision.js',
                     'classic-board.html', 'board.css', 'board.js', 'modules/observations.mjs',
-                    'modules/presentation.mjs', 'modules/media.mjs')
+                    'modules/presentation.mjs', 'modules/media.mjs', 'modules/diagnostics.mjs')
 
 
 def cache_busted_url(url, run_id):
@@ -106,12 +106,14 @@ def main(argv=None):
     parser.add_argument('--run-id', default=os.environ.get('GITHUB_RUN_ID', 'manual'))
     parser.add_argument('--attempts', type=int, default=5)
     parser.add_argument('--pause-seconds', type=float, default=5)
+    parser.add_argument('--diagnostics', type=Path, help='Optional sanitized publication sidecar')
     parser.add_argument('--strict', action='store_true',
                         help='Return a failure code if the public files do not match')
     args = parser.parse_args(argv)
     expected_json = json.loads(Path(args.snapshot_file).read_text(encoding='utf-8'))
     expected_html = Path(args.site_file).read_bytes()
     assets = [(name, (args.asset_root / name).read_bytes()) for name in DASHBOARD_ASSETS] if args.asset_root else []
+    verification_started=time.monotonic()
     ok, count, reason = verify(expected_json, expected_html,
                                args.snapshot_url, args.site_url, args.run_id,
                                attempts=args.attempts, pause_seconds=args.pause_seconds, assets=assets)
@@ -127,6 +129,23 @@ def main(argv=None):
     if summary:
         with open(summary, 'a', encoding='utf-8') as output:
             output.write('\n' + report)
+    if args.diagnostics:
+        try:
+            from datetime import datetime, timezone
+            try:
+                from scripts import capture_diagnostics as diag
+            except ModuleNotFoundError:
+                import capture_diagnostics as diag
+            at=datetime.now(timezone.utc).isoformat(timespec='seconds')
+            diag.write_record(args.diagnostics, {'schema':'nexus-publication-diagnostics-v1',
+                'run_id':diag.ident(str(args.run_id),r'[0-9]{1,20}'),
+                'revision':diag.ident(os.getenv('GITHUB_SHA'),r'[0-9a-f]{40}'),
+                'snapshot_at':diag.stamp(expected_json.get('generated_at')),
+                'checked_at':diag.stamp(at),'verified':ok,'attempts':count,
+                'verification_ms':min(600000,max(0,round((time.monotonic()-verification_started)*1000))),
+                'assembly_to_verified_minutes':diag.minutes(expected_json.get('generated_at'),at) if ok else None})
+        except Exception:
+            print('WARNING: Optional publication diagnostics unavailable.')
     if not ok:
         print('::warning title=Nexus publication not verified::'
               'GitHub Pages may be delayed or unavailable; see step summary')

@@ -150,3 +150,7 @@ dialog::backdrop{background:#081727a8}
 :root[data-large-text="true"] .wait-value{font-size:1.1rem}
 :root[data-large-text="true"] .wait-cell{min-height:64px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+/* Explicit local diagnostic export; existing M3 surface and interaction roles. */
+.diagnostic-export{width:100%;max-width:100%;font:inherit;font-size:var(--body);color:var(--ink);background:var(--surface-card);border:1px solid var(--outline);border-radius:var(--shape-medium,12px);padding:12px;resize:vertical;overflow-wrap:anywhere;}
+.diagnostic-export:focus-visible{outline:3px solid var(--primary);outline-offset:2px}

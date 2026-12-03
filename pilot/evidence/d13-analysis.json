@@ -1,0 +1,441 @@
+{
+  "schema": "nexus-capture-analysis-v1",
+  "snapshots": 42,
+  "duplicates": 4,
+  "invalid": 0,
+  "first": "2026-11-26T04:28:18Z",
+  "last": "2026-12-03T04:23:09Z",
+  "linked_intervals": 36,
+  "linked_minutes": 684.73,
+  "unlinked_intervals": 5,
+  "run_ids": [
+    "45755390421",
+    "45757495136",
+    "45759582041",
+    "45761792932",
+    "45763948474",
+    "45766101726",
+    "45768396130",
+    "45770722470",
+    "46268500601",
+    "46270236257",
+    "46272066543",
+    "46273913033",
+    "46275719773",
+    "46277632150",
+    "46279517798",
+    "46281335785",
+    "46854661071",
+    "46893597107",
+    "46934064579",
+    "46976444456",
+    "46980019483",
+    "46983553422",
+    "46986946357",
+    "46990165229",
+    "46993330968",
+    "46996401397",
+    "46999298065",
+    "47002133821",
+    "47004889975",
+    "47007591548",
+    "47010410855",
+    "47013192099",
+    "47015884881",
+    "47018591278",
+    "47021294706",
+    "47023939824",
+    "47026588166",
+    "47029153983",
+    "47030140429",
+    "47031676086",
+    "47034217388",
+    "47034831384"
+  ],
+  "sources": {
+    "cbp": {
+      "states": {
+        "fetched": 40,
+        "cached": 2
+      },
+      "observed_transitions": 7,
+      "transition_outcomes": {
+        "gap": 6,
+        "unchanged": 23,
+        "advanced": 7,
+        "incomparable": 4,
+        "cached": 2
+      },
+      "interval_samples": 4,
+      "observation_age_minutes": {
+        "n": 283,
+        "median": 38.35,
+        "p95": 78.32,
+        "max": 78.43
+      },
+      "observation_to_first_seen_minutes": {
+        "n": 69,
+        "median": 28.3,
+        "p95": 38.35,
+        "max": 38.35
+      },
+      "category_observation_intervals_minutes": {
+        "standard": {
+          "n": 33,
+          "median": 60.0,
+          "p95": 60.0,
+          "max": 60.0
+        },
+        "commercial": {
+          "n": 24,
+          "median": 60.0,
+          "p95": 60.0,
+          "max": 60.0
+        },
+        "fast": {
+          "n": 4,
+          "median": 60.0,
+          "p95": 60.0,
+          "max": 60.0
+        },
+        "nexus": {
+          "n": 9,
+          "median": 60.0,
+          "p95": 60.0,
+          "max": 60.0
+        }
+      },
+      "category_age_minutes": {
+        "standard": {
+          "n": 126,
+          "median": 38.38,
+          "p95": 78.28,
+          "max": 78.43
+        },
+        "commercial": {
+          "n": 94,
+          "median": 38.38,
+          "p95": 78.32,
+          "max": 78.43
+        },
+        "fast": {
+          "n": 19,
+          "median": 38.35,
+          "p95": 78.32,
+          "max": 78.32
+        },
+        "pedestrian": {
+          "n": 5,
+          "median": 38.4,
+          "p95": 58.32,
+          "max": 58.32
+        },
+        "nexus": {
+          "n": 39,
+          "median": 38.35,
+          "p95": 78.32,
+          "max": 78.32
+        }
+      },
+      "conditions": {
+        "weekday_night": 15,
+        "weekend_day": 8,
+        "weekday_day": 19
+      },
+      "published_service_window_evidence": {},
+      "comparison_snapshot_counts": {
+        "standard": 6,
+        "nexus": 2,
+        "ready": 0,
+        "commercial": 6,
+        "fast": 0
+      },
+      "forecast": {
+        "train": 2,
+        "holdout": 2,
+        "metrics": {
+          "fixed_20": {
+            "evaluated": 2,
+            "holdout": 2,
+            "certain_coverage": 0.0,
+            "possible_coverage": 0.0,
+            "median_width_minutes": 20.0,
+            "median_midpoint_error_minutes": 39.97
+          },
+          "rolling_median": {
+            "evaluated": 2,
+            "holdout": 2,
+            "certain_coverage": 0.0,
+            "possible_coverage": 1.0,
+            "median_width_minutes": 39.93,
+            "median_midpoint_error_minutes": 10.06
+          },
+          "hour_phase": {
+            "evaluated": 0,
+            "holdout": 2,
+            "certain_coverage": null,
+            "possible_coverage": null,
+            "median_width_minutes": null,
+            "median_midpoint_error_minutes": null
+          },
+          "conditioned": {
+            "evaluated": 0,
+            "holdout": 2,
+            "certain_coverage": null,
+            "possible_coverage": null,
+            "median_width_minutes": null,
+            "median_midpoint_error_minutes": null
+          }
+        },
+        "selected": null
+      },
+      "sampled_transition_width_minutes": {
+        "n": 7,
+        "median": 19.98,
+        "p95": 20.05,
+        "max": 20.05
+      }
+    },
+    "cbsa": {
+      "states": {
+        "fetched": 40,
+        "cached": 2
+      },
+      "observed_transitions": 20,
+      "transition_outcomes": {
+        "gap": 6,
+        "advanced": 20,
+        "unchanged": 14,
+        "cached": 2
+      },
+      "interval_samples": 17,
+      "observation_age_minutes": {
+        "n": 252,
+        "median": 43.33,
+        "p95": 123.28,
+        "max": 731.47
+      },
+      "observation_to_first_seen_minutes": {
+        "n": 47,
+        "median": 20.3,
+        "p95": 26.28,
+        "max": 28.28
+      },
+      "category_observation_intervals_minutes": {
+        "standard": {
+          "n": 29,
+          "median": 60.0,
+          "p95": 120.0,
+          "max": 120.0
+        },
+        "commercial": {
+          "n": 29,
+          "median": 60.0,
+          "p95": 120.0,
+          "max": 120.0
+        }
+      },
+      "category_age_minutes": {
+        "standard": {
+          "n": 126,
+          "median": 43.33,
+          "p95": 123.28,
+          "max": 731.47
+        },
+        "commercial": {
+          "n": 126,
+          "median": 43.33,
+          "p95": 123.28,
+          "max": 731.47
+        }
+      },
+      "conditions": {
+        "weekday_night": 15,
+        "weekend_day": 8,
+        "weekday_day": 19
+      },
+      "published_service_window_evidence": {
+        "published_hours_available": 42
+      },
+      "comparison_snapshot_counts": {
+        "standard": 3,
+        "commercial": 3
+      },
+      "forecast": {
+        "train": 11,
+        "holdout": 6,
+        "metrics": {
+          "fixed_20": {
+            "evaluated": 6,
+            "holdout": 6,
+            "certain_coverage": 0.5,
+            "possible_coverage": 0.667,
+            "median_width_minutes": 20.0,
+            "median_midpoint_error_minutes": 0.02
+          },
+          "rolling_median": {
+            "evaluated": 6,
+            "holdout": 6,
+            "certain_coverage": 1.0,
+            "possible_coverage": 1.0,
+            "median_width_minutes": 59.85,
+            "median_midpoint_error_minutes": 19.92
+          },
+          "hour_phase": {
+            "evaluated": 0,
+            "holdout": 6,
+            "certain_coverage": null,
+            "possible_coverage": null,
+            "median_width_minutes": null,
+            "median_midpoint_error_minutes": null
+          },
+          "conditioned": {
+            "evaluated": 0,
+            "holdout": 6,
+            "certain_coverage": null,
+            "possible_coverage": null,
+            "median_width_minutes": null,
+            "median_midpoint_error_minutes": null
+          }
+        },
+        "selected": null
+      },
+      "sampled_transition_width_minutes": {
+        "n": 20,
+        "median": 19.99,
+        "p95": 20.05,
+        "max": 20.12
+      }
+    },
+    "dwt": {
+      "states": {
+        "fetched": 40,
+        "cached": 2
+      },
+      "observed_transitions": 8,
+      "transition_outcomes": {
+        "gap": 6,
+        "unchanged": 26,
+        "advanced": 8,
+        "cached": 2
+      },
+      "interval_samples": 5,
+      "observation_age_minutes": {
+        "n": 336,
+        "median": 92.4,
+        "p95": 647.9,
+        "max": 888.33
+      },
+      "observation_to_first_seen_minutes": {
+        "n": 8,
+        "median": 272.04,
+        "p95": 537.18,
+        "max": 537.18
+      },
+      "category_observation_intervals_minutes": {
+        "car": {
+          "n": 10,
+          "median": 60.59,
+          "p95": 223.45,
+          "max": 223.45
+        },
+        "nexus": {
+          "n": 10,
+          "median": 60.59,
+          "p95": 223.45,
+          "max": 223.45
+        },
+        "truck": {
+          "n": 10,
+          "median": 60.59,
+          "p95": 223.45,
+          "max": 223.45
+        },
+        "operator_category": {
+          "n": 10,
+          "median": 60.59,
+          "p95": 223.45,
+          "max": 223.45
+        }
+      },
+      "category_age_minutes": {
+        "car": {
+          "n": 84,
+          "median": 92.4,
+          "p95": 647.9,
+          "max": 888.33
+        },
+        "nexus": {
+          "n": 84,
+          "median": 92.4,
+          "p95": 647.9,
+          "max": 888.33
+        },
+        "truck": {
+          "n": 84,
+          "median": 92.4,
+          "p95": 647.9,
+          "max": 888.33
+        },
+        "operator_category": {
+          "n": 84,
+          "median": 92.4,
+          "p95": 647.9,
+          "max": 888.33
+        }
+      },
+      "conditions": {
+        "weekday_night": 15,
+        "weekend_day": 8,
+        "weekday_day": 19
+      },
+      "published_service_window_evidence": {},
+      "comparison_snapshot_counts": {},
+      "forecast": {
+        "train": 3,
+        "holdout": 2,
+        "metrics": {
+          "fixed_20": {
+            "evaluated": 2,
+            "holdout": 2,
+            "certain_coverage": 0.0,
+            "possible_coverage": 0.5,
+            "median_width_minutes": 20.0,
+            "median_midpoint_error_minutes": 109.99
+          },
+          "rolling_median": {
+            "evaluated": 2,
+            "holdout": 2,
+            "certain_coverage": 0.5,
+            "possible_coverage": 0.5,
+            "median_width_minutes": 79.95,
+            "median_midpoint_error_minutes": 90.0
+          },
+          "hour_phase": {
+            "evaluated": 2,
+            "holdout": 2,
+            "certain_coverage": 0.5,
+            "possible_coverage": 0.5,
+            "median_width_minutes": 30.0,
+            "median_midpoint_error_minutes": 83.36
+          },
+          "conditioned": {
+            "evaluated": 0,
+            "holdout": 2,
+            "certain_coverage": null,
+            "possible_coverage": null,
+            "median_width_minutes": null,
+            "median_midpoint_error_minutes": null
+          }
+        },
+        "selected": null
+      },
+      "sampled_transition_width_minutes": {
+        "n": 8,
+        "median": 20.02,
+        "p95": 20.12,
+        "max": 20.12
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
-import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=030a1';
-import { createPresentation } from './modules/presentation.mjs?v=030a1';
-import { createCamera } from './modules/media.mjs?v=030a1';
+import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
+import { createPresentation } from './modules/presentation.mjs?v=031a1';
+import { createCamera } from './modules/media.mjs?v=031a1';
+import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1';
 (function(){
 'use strict';
 const D=window.NexusDecision;
@@ -8,6 +9,7 @@ const SHORT_NAMES={ambassador:'Ambassador',tunnel:'Tunnel',gordie:'Gordie Howe'}
 const $=id=>document.getElementById(id);
 const key='nexus-m1-sort';
 const categories={passenger:[['regular','Regular'],['nexus','NEXUS'],['ready','Ready']],commercial:[['regular','Regular'],['fast','FAST']]};
+const clientDiagnostics=createClientDiagnostics();
 const store={data:null,sort:'fixed',vehicle:'passenger',lane:'nexus',selected:null,direction:'ca',lastFetch:null,error:null,busy:false,noticesExpanded:false};
 try{const v=localStorage.getItem(key);if(['fixed','ca','us'].includes(v))store.sort=v}catch{}
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -277,7 +279,7 @@ function closeDialog(id,fromHistory=false){
   if(trigger?.isConnected&&trigger.closest?.('#notices'))trigger.focus();else $('crossingRows').querySelector?.('button[data-crossing="'+crossing+'"][data-direction="'+dir+'"]')?.focus();
  }
  if(id==='settingsDialog')store.settingsTrigger?.focus?.();
- if(id==='sourceDialog')store.sourceTrigger?.focus?.();
+ if(id==='sourceDialog'){const field=$('diagnosticExport');if(field){field.value='';field.hidden=true;$('diagnosticExportStatus').textContent='';}store.sourceTrigger?.focus?.();}
  const surface={detailDialog:'detail',settingsDialog:'settings',sourceDialog:'source'}[id];
  if(!fromHistory&&typeof history!=='undefined'&&history.state?.nexusSurface===surface)history.back();
 }
@@ -307,14 +309,15 @@ function updateLanes(){
  sel.value=store.lane;
 }
 async function refresh(){
- if(store.busy)return;store.busy=true;
+ if(store.busy)return;store.busy=true;clientDiagnostics.add('refresh_started');
  $('refresh').setAttribute('aria-busy','true');if(store.manualRefresh||!store.data)$('refreshState').textContent='Checking latest snapshot…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),13000);
  try{
   const next=await loadSnapshot(fetch,controller.signal,D);
-  if(!store.data||Date.parse(next.generated_at)>=Date.parse(store.data.generated_at))store.data=next;
+  if(!store.data||Date.parse(next.generated_at)>=Date.parse(store.data.generated_at)){store.data=next;clientDiagnostics.add('refresh_ok');}
+  else clientDiagnostics.add('refresh_older_ignored');
   store.lastFetch=new Date().toISOString();store.error=null;
- }catch(e){store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
+ }catch(e){store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';clientDiagnostics.add(e.name==='AbortError'?'refresh_timeout':'refresh_failed');}
  finally{clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
 }
 
@@ -326,6 +329,17 @@ function syncLargeText(){
 
 
 function init(){
+ clientDiagnostics.add('module_ready');
+ window.addEventListener('error',()=>clientDiagnostics.add('app_error'));
+ window.addEventListener('unhandledrejection',()=>clientDiagnostics.add('unhandled_rejection'));
+ window.addEventListener('pagehide',()=>clientDiagnostics.clear());
+ // Export is entirely local and explicit; clipboard denial exposes a manual copy field.
+ $('copyDiagnostics')?.addEventListener('click',async()=>{
+  const text=clientDiagnostics.export(store,window.innerWidth);
+  const field=$('diagnosticExport'),status=$('diagnosticExportStatus');
+  try{await navigator.clipboard.writeText(text);field.hidden=true;field.value='';status.textContent='Sanitized diagnostics copied.';}
+  catch{field.value=text;field.hidden=false;field.focus();field.select();status.textContent='Clipboard unavailable. Select and copy the diagnostic text.';}
+ });
  if(typeof history!=='undefined'&&history.state?.nexusSurface)history.replaceState({...history.state,nexusSurface:null},'');
  syncLargeText();
  window.addEventListener('resize',()=>{syncLargeText();adaptDetail();render()});

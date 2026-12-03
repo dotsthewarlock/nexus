@@ -1,7 +1,7 @@
 """Nexus 0.3 release candidate: actual-origin, comparative and bounded provider QA.
 No publication, credentials, live collector calls or media capture. Synthetic waits only.
 """
-import functools, http.server, json, re, shutil, subprocess, sys, tempfile, threading, time
+import functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, expect
@@ -162,14 +162,18 @@ def main():
     assert not errors,errors
     evidence['checks']+=['HTTP module graph','preference reload/new tab/system reset','adaptive pane and Back','source health and focus','historical 3-digit reflow','text spacing and 200%','failure retention','48px primary controls and contrast roles']
     ctx.close()
-    # Actual provider A/B, no fixture interception. Compare same HTTP origin to isolate UI changes.
-    for crossing,direction,alternate in [('tunnel','ca',False),('tunnel','us',False),('ambassador','ca',False),('ambassador','us',False),('tunnel','ca',True)]:
-     results=[]
-     for candidate,addr in [(False,baseline),(True,url)]:
-      context=browser.new_context(viewport={'width':390,'height':844});result=actual_media(context.new_page(),addr,candidate,crossing,direction,alternate);context.close();results.append(result)
-     evidence['media']+=results
-     assert results[0].get('provider_url') and results[0].get('provider_url')==results[1].get('provider_url'),results
-     assert not(results[0]['playback']=='observed' and results[1]['playback']!='observed'),'Candidate media regression: '+json.dumps(results)
+    if os.environ.get('NEXUS_REUSE_PROVIDER_EVIDENCE') == '1':
+     evidence['media_reuse']={'run':'47034225889','scope':'unchanged provider integration; live probe not repeated for D1-D3'}
+     print('Provider playback evidence reused; no new upstream requests in this isolated run.')
+    else:
+     # Actual provider A/B, no fixture interception. Compare same HTTP origin to isolate UI changes.
+     for crossing,direction,alternate in [('tunnel','ca',False),('tunnel','us',False),('ambassador','ca',False),('ambassador','us',False),('tunnel','ca',True)]:
+      results=[]
+      for candidate,addr in [(False,baseline),(True,url)]:
+       context=browser.new_context(viewport={'width':390,'height':844});result=actual_media(context.new_page(),addr,candidate,crossing,direction,alternate);context.close();results.append(result)
+      evidence['media']+=results
+      assert results[0].get('provider_url') and results[0].get('provider_url')==results[1].get('provider_url'),results
+      assert not(results[0]['playback']=='observed' and results[1]['playback']!='observed'),'Candidate media regression: '+json.dumps(results)
     browser.close()
   finally:
    server.shutdown();server.server_close();(OUT/'m3-acceptance.json').write_text(json.dumps(evidence,indent=2)+'\n')

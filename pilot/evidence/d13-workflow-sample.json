@@ -1,0 +1,18 @@
+{
+  "schema": "nexus-capture-workflow-sample-v1",
+  "source": "GitHub Actions public repository run metadata, main, six pages of 100 records; deduplicated and filtered to Publish Nexus live snapshot",
+  "requested_start": "2026-11-26T04:38:09Z",
+  "first_run": "2026-11-26T04:48:09Z",
+  "last_run": "2026-12-03T04:38:09Z",
+  "coverage_reaches_requested_start": true,
+  "first_run_id": 45757495136,
+  "last_run_id": 47036704555,
+  "runs": 519,
+  "outcomes_at_inspection": {"success": 518, "in_progress": 1},
+  "triggers": {"workflow_dispatch": 501, "schedule": 16, "push": 2},
+  "start_interval_minutes": {"n": 518, "median": 20, "p95": 20.016666666666666, "max": 20.483333333333334},
+  "start_intervals_over_30_minutes": 0,
+  "start_intervals_under_9_minutes": 9,
+  "completed_run_elapsed_seconds_proxy": {"n": 518, "median": 45, "p95": 59, "max": 138},
+  "limitations": "Run start intervals are not verified publication intervals. Dispatch origin, actual billed minutes and agency request counts cannot be inferred from run metadata. The final run was not terminal at inspection. Short intervals are not automatically duplicates."
+}

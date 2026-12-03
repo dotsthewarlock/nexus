@@ -71,7 +71,7 @@ def boot(page, data, large=False):
     page.add_script_tag(content=(ROOT / "decision.js").read_text(encoding="utf-8"))
     model = (ROOT / "modules/observations.mjs").read_text(encoding="utf-8").replace("export ", "")
     dashboard = re.sub(r"^import[^\n]*\n", "", (ROOT / "dashboard.js").read_text(encoding="utf-8"), flags=re.M)
-    extra = "\n".join((ROOT / "modules" / name).read_text(encoding="utf-8").replace("export ", "") for name in ("presentation.mjs", "media.mjs"))
+    extra = "\n".join((ROOT / "modules" / name).read_text(encoding="utf-8").replace("export ", "") for name in ("presentation.mjs", "media.mjs", "diagnostics.mjs"))
     page.add_script_tag(content="(()=>{" + model + "\n" + extra + "\nconst classifyObservation=classify;\n" + dashboard + "\n})();")
     page.wait_for_function("document.querySelectorAll('#crossingRows .crossing-row').length === 3")
     page.wait_for_function("!document.querySelector('#summary').textContent.includes('Checking')")

@@ -1,0 +1,43 @@
+{
+  "schema": "nexus-capture-replay-v1",
+  "snapshots": 42,
+  "linked_intervals": 36,
+  "assembly_proxy_minutes": 684.75,
+  "resolution_seconds": 1,
+  "method": "Unchanged live classifier; assembly boundaries are not actual public visibility; excludes unlinked gaps; no counterfactual polling or freshness change.",
+  "published_schedule_snapshot_counts": {
+    "within": 85,
+    "outside": 41,
+    "unknown": 0
+  },
+  "availability": {
+    "ca.passenger.regular": {
+      "comparable_percent": 1.18,
+      "one_percent": 10.03
+    },
+    "us.passenger.regular": {
+      "comparable_percent": 1.46,
+      "one_percent": 1.46
+    },
+    "us.passenger.nexus": {
+      "comparable_percent": 0.49,
+      "one_percent": 0.49
+    },
+    "us.passenger.ready": {
+      "comparable_percent": 0,
+      "one_percent": 0
+    },
+    "ca.commercial.regular": {
+      "comparable_percent": 1.18,
+      "one_percent": 10.03
+    },
+    "us.commercial.regular": {
+      "comparable_percent": 1.46,
+      "one_percent": 1.46
+    },
+    "us.commercial.fast": {
+      "comparable_percent": 0,
+      "one_percent": 0.49
+    }
+  }
+}

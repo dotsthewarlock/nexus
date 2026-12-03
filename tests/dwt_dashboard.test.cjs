@@ -79,8 +79,8 @@ const html=fs.readFileSync('index.html','utf8');
 const dashboard=fs.readFileSync('dashboard.js','utf8');
 assert.match(html,/id="detailDwt"/);
 assert.match(html,/id="detailDwtReport"/);
-assert.match(html,/decision\.js\?v=030a1/);
-assert.match(html,/dashboard\.js\?v=030a1/);
+assert.match(html,/decision\.js\?v=031a1/);
+assert.match(html,/dashboard\.js\?v=031a1/);
 dashboardModule.check(dashboard);
 const instrumented=dashboard.replace(/\ninit\(\);\n\}\)\(\);\s*$/,
  "\nwindow.__dwtTest={store,cell,renderDetail,classify};\n})();");

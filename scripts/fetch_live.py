@@ -19,7 +19,7 @@ import sys
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 try:
-    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot
+    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot, capture_diagnostics
     from scripts.adapter_common import canonical, port_id, parse_datetime
     from scripts.cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
     from scripts.cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
@@ -29,6 +29,7 @@ except ModuleNotFoundError:
     import observation_history
     import observation_contract
     import validate_snapshot
+    import capture_diagnostics
     from adapter_common import canonical, port_id, parse_datetime
     from cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
     from cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
@@ -221,15 +222,18 @@ def retain_on_failure(result, previous):
         source['last_success_at']=prior_success
 
 
-def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, ontario_events_text=None, cbsa_hours_text=None, previous=None):
+def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, ontario_events_text=None, cbsa_hours_text=None, previous=None, diagnostics=None):
     previous=validated_previous(previous)
+    if diagnostics is not None: diagnostics.previous=previous
+    def fetch(name,url):
+        return get_text(url) if diagnostics is None else diagnostics.fetch(name,get_text,url)
     result = empty_snapshot()
     result['collection']['previous_snapshot_at'] = previous['generated_at'] if previous else None
     if cbp_text is None and source_policy.reuse_cached_source(result, previous, 'cbp', 'directions', 'us'):
         pass
     else:
         try:
-            cbp = normalize_cbp(cbp_text if cbp_text is not None else get_text(CBP_URL))
+            cbp = normalize_cbp(cbp_text if cbp_text is not None else fetch('cbp',CBP_URL))
             result['directions']['us'] = cbp
             stamp=now_utc()
             result['sources']['cbp'] = {'status': 'ok', 'retrieved_at': stamp, 'last_success_at': stamp, 'url': CBP_URL,
@@ -249,7 +253,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
             candidates = [('fixture:cbsa', cbsa_format if cbsa_format != 'auto' else 'csv')]
         for url, mode in candidates:
             try:
-                raw = cbsa_text if cbsa_text is not None else get_text(url)
+                raw = cbsa_text if cbsa_text is not None else fetch('cbsa',url)
                 if mode == 'csv':
                     data = normalize_cbsa_csv(raw)
                 else:
@@ -275,7 +279,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
     else:
         try:
             if cbsa_hours_text is not None or not fixture_mode:
-                hours = normalize_cbsa_nexus_hours(cbsa_hours_text if cbsa_hours_text is not None else get_text(CBSA_HOURS_URL))
+                hours = normalize_cbsa_nexus_hours(cbsa_hours_text if cbsa_hours_text is not None else fetch('cbsa_hours',CBSA_HOURS_URL))
                 result['supplemental']['cbsa_nexus_hours'] = hours
                 stamp=now_utc()
                 result['sources']['cbsa_hours'] = {'status': 'ok', 'retrieved_at': stamp,
@@ -293,7 +297,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
     else:
         try:
             if dwt_text is not None or not fixture_mode:
-                result['supplemental']['dwt'] = normalize_dwt(dwt_text if dwt_text is not None else get_text(DWT_URL))
+                result['supplemental']['dwt'] = normalize_dwt(dwt_text if dwt_text is not None else fetch('dwt',DWT_URL))
                 stamp=now_utc()
                 result['sources']['dwt'] = {'status': 'ok', 'retrieved_at': stamp, 'last_success_at': stamp,
                                              'url': DWT_URL, 'coverage': len(result['supplemental']['dwt'])}
@@ -316,7 +320,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                     from urllib.parse import urlencode
                     # The credential-bearing URL is NEVER placed in output or logs.
                     request_url = endpoint + '?' + urlencode({'key': key, 'format': 'json', 'lang': 'en'})
-                    raw = get_text(request_url)
+                    raw = fetch(name,request_url)
                 else:
                     raw = raw_fixture
                 result['supplemental'][field] = ontario_511.normalize(raw, kind)
@@ -348,6 +352,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--output', default='data/live.json')
+    ap.add_argument('--diagnostics', help='Optional sanitized collection sidecar')
     ap.add_argument('--previous', help='Optional last published validated snapshot for stale-only recovery')
     ap.add_argument('--cbp-fixture')
     ap.add_argument('--cbsa-fixture')
@@ -367,10 +372,13 @@ def main():
             previous=json.loads(Path(args.previous).read_text(encoding='utf-8'))
         except (ValueError, OSError):
             print('WARNING: Prior snapshot invalid or unreadable; proceeding with fresh collection.', file=sys.stderr)
-    payload = collect(raw_cbp, raw_cbsa, args.cbsa_format, raw_dwt, raw_ont, raw_hours, previous)
+    capture = capture_diagnostics.Capture() if args.diagnostics else None
+    payload = collect(raw_cbp, raw_cbsa, args.cbsa_format, raw_dwt, raw_ont, raw_hours, previous, diagnostics=capture)
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    if capture is not None:
+        capture_diagnostics.safe_emit(args.diagnostics, payload, capture, Path(__file__).with_name('capture_model.json'))
     print(f'Generated {path}: ' + ', '.join(f'{k}: {v["status"]} ({v.get("coverage", 0)}/3)' for k,v in payload['sources'].items()))
     if any(payload['sources'].get(k, {}).get('status') != 'ok' or payload['sources'][k].get('coverage') != 3 for k in ('cbp','cbsa')):
         print('WARNING: One or more feeds degraded or incomplete. Missing readings are intentionally not populated.', file=sys.stderr)
