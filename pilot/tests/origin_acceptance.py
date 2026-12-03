@@ -118,41 +118,73 @@ def main():
                 assert not errors, errors
                 print('PASS native module HTTP transport, reload/new-tab preferences, responsive widths, six contextual handoffs',flush=True)
                 context.close()
-                # Actual provider reachability/playback: do not fake third-party video.
+                # Compare the unchanged camera integration with the actual public baseline.
+                # No fake media, no provider restriction bypass, no video capture.
+                import re
                 live = browser.new_context(viewport={'width':390,'height':844})
                 results = []
+                public = 'https://dotsthewarlock.github.io/nexus/classic-board.html?release_probe=alpha2'
                 for crossing in ('tunnel','ambassador'):
                     for direction in ('ca','us'):
-                        page = live.new_page()
-                        result = {'crossing':crossing,'direction':direction,'playback':'unverified'}
-                        try:
-                            page.goto(url+'classic-board.html?direction='+direction+'&crossing='+crossing,wait_until='domcontentloaded',timeout=15000)
-                            page.locator(f'button[data-camera="{crossing}"]').click(timeout=10000)
-                            result['provider_url'] = page.locator('#cameraFrame').get_attribute('src')
-                            end = time.monotonic()+12
-                            while time.monotonic()<end:
-                                for frame in page.frames[1:]:
-                                    try:
-                                        videos = frame.locator('video')
-                                        for v in videos.all():
-                                            state=v.evaluate('(v)=>({ready:v.readyState,time:v.currentTime,paused:v.paused,width:v.videoWidth})',timeout=1000)
-                                            if state['ready']>=2 and state['width']>0 and state['time']>0 and not state['paused']:
-                                                result['playback']='observed'
-                                                break
-                                        if result['playback']=='observed':break
-                                    except Exception:
-                                        pass
-                                if result['playback']=='observed':break
-                                page.wait_for_timeout(500)
-                            result['frames']=[f.url.split('?')[0] for f in page.frames[1:]]
-                        except Exception as e:
-                            result['error']=type(e).__name__
-                        finally:
-                            page.close()
-                        results.append(result)
-                        print('PROVIDER',json.dumps(result),flush=True)
+                        pair = []
+                        for label, address in (('production-baseline',public),('candidate',url+'classic-board.html?direction='+direction+'&crossing='+crossing)):
+                            page = live.new_page()
+                            result = {'target':label,'crossing':crossing,'direction':direction,'playback':'unverified','documents':[],'provider_message':[]}
+                            def document_response(r):
+                                if r.request.resource_type=='document' and urlparse(r.url).hostname in ('iframe.dacast.com','ambassador.solutionspal.com'):
+                                    result['documents'].append({'host':urlparse(r.url).hostname,'status':r.status})
+                            page.on('response',document_response)
+                            try:
+                                page.goto(address,wait_until='domcontentloaded',timeout=15000)
+                                if label=='production-baseline':
+                                    page.locator('#intoCa' if direction=='ca' else '#intoUs').click(timeout=10000)
+                                page.locator(f'button[data-camera="{crossing}"]').click(timeout=10000)
+                                result['provider_url'] = page.locator('#cameraFrame').get_attribute('src')
+                                end = time.monotonic()+12
+                                clicked=False
+                                times={}
+                                while time.monotonic()<end:
+                                    for frame in page.frames[1:]:
+                                        try:
+                                            body=frame.locator('body').inner_text(timeout=750).lower()
+                                            for word in ('content blocked','access denied','forbidden','not allowed','not available','unavailable','not found','403','error'):
+                                                if word in body and word not in result['provider_message']:
+                                                    result['provider_message'].append(word)
+                                        except Exception:
+                                            pass
+                                        try:
+                                            for i,v in enumerate(frame.locator('video').all()):
+                                                state=v.evaluate('(v)=>({ready:v.readyState,time:v.currentTime,paused:v.paused,width:v.videoWidth})',timeout=750)
+                                                key=(frame.url,i)
+                                                prior=times.get(key)
+                                                times[key]=state['time']
+                                                if state['ready']>=2 and state['width']>0 and not state['paused'] and prior is not None and state['time']>prior+0.05:
+                                                    result['playback']='observed'
+                                                    break
+                                            if result['playback']=='observed':break
+                                            if not clicked:
+                                                play=frame.get_by_role('button',name=re.compile(r'^(play|play video|resume)$',re.I)).first
+                                                if not play.is_visible():
+                                                    play=frame.locator('button[aria-label*="Play" i], .vjs-big-play-button, .jw-icon-playback').first
+                                                if play.is_visible():
+                                                    play.click(timeout=1500)
+                                                    clicked=True
+                                        except Exception:
+                                            pass
+                                    if result['playback']=='observed':break
+                                    page.wait_for_timeout(500)
+                                result['play_control_clicked']=clicked
+                            except Exception as e:
+                                result['error']=type(e).__name__
+                            finally:
+                                page.close()
+                            results.append(result)
+                            pair.append(result)
+                            print('PROVIDER',json.dumps(result),flush=True)
+                        assert pair[0].get('provider_url')==pair[1].get('provider_url') and pair[0].get('provider_url'), pair
+                        assert not (pair[0]['playback']=='observed' and pair[1]['playback']!='observed'), 'Candidate playback not established where production played: '+json.dumps(pair)
                 browser.close()
-                print('Provider playback observations:',json.dumps(results),flush=True)
+                print('Provider comparison observations:',json.dumps(results),flush=True)
         finally:
             server.shutdown()
             server.server_close()
