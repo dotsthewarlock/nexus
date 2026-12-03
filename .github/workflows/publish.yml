@@ -21,6 +21,9 @@ concurrency:
 
 jobs:
   publish:
+    # One release-only push: publish the static lab at the next ordinary capture.
+    # Scheduled and existing dispatch collection paths remain unchanged.
+    if: ${{ !(github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 offline capture diagnostics lab') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -67,7 +70,7 @@ jobs:
       - name: Stage static website
         run: |
           mkdir -p site/data
-          cp index.html styles.css app.js decision.js camera-diagnostics.html site/
+          cp index.html styles.css app.js decision.js camera-diagnostics.html capture-diagnostics.html site/
           cp board.css board.js legacy.html site/
           cp dashboard.css dashboard.js classic-board.html site/
           mkdir -p site/modules

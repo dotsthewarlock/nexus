@@ -104,6 +104,48 @@ def main():
                 page.locator('#sourceClose').click();page.wait_for_function('!history.state?.nexusSurface');expect(page.locator('#sourceDetails')).to_be_focused();assert field.input_value()=='' and not field.is_visible()
                 state['fail']=False;page.reload(wait_until='domcontentloaded');expect(page.locator('#summary')).to_contain_text('CBSA checked');page.locator('#sourceDetails').click();page.locator('#copyDiagnostics').click();v=json.loads(page.evaluate('window.__copied'));assert 'refresh_failed' not in [e['code'] for e in v['events']];assert not errors and not outgoing
                 print('PASS diagnostics actual origin, module MIME, clipboard/fallback, failure retention, local session reset, no export network, 320px/200% and focus')
+                # D5-Lab: follow the actual diagnostics link and exercise local imports.
+                lab=page.locator('#sourceDialog a[href="capture-diagnostics.html"]')
+                expect(lab).to_be_visible()
+                page.set_viewport_size({'width':390,'height':844})
+                lab.click();expect(page).to_have_url(origin+'capture-diagnostics.html')
+                expect(page.locator('h1')).to_have_text('Capture Diagnostics Lab')
+                assert response[origin+'capture-diagnostics.html'][0]==200
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                before_lab=len(requests)
+                def sidecar(i):
+                    stamp=lambda n: f'2026-12-03T12:{n*10:02d}:00Z'
+                    return {'schema':'nexus-capture-diagnostics-v1','run_id':str(100+i),'revision':'a'*40,
+                            'trigger':'schedule','assembled_at':stamp(i),'previous_snapshot_at':stamp(i-1) if i else None,
+                            'configured_interval_minutes':10,'sources':{'dwt':{'state':'fetched','retrieved_at':stamp(i),
+                            'request_count':1,'attempts':[{'outcome':'ok','duration_ms':25}],
+                            'change':'unchanged' if i else 'unknown','observation_age_minutes':{'n':1,'min':10,'max':10}}}}
+                def payload(name, value):
+                    return {'name':name,'mimeType':'application/json','buffer':json.dumps(value).encode()}
+                recs=[sidecar(i) for i in range(3)]
+                publication={'schema':'nexus-publication-diagnostics-v1','run_id':'101','checked_at':'2026-12-03T12:11:00Z','verified':True,'attempts':1,'assembly_to_verified_minutes':1}
+                page.locator('#files').set_input_files([payload(str(i)+'.json',r) for i,r in enumerate(recs)]+[payload('pub.json',publication),payload('duplicate.json',recs[0])])
+                expect(page.locator('#status')).to_contain_text('Processed 5 files')
+                expect(page.locator('#integrity')).to_contain_text('3 captures')
+                expect(page.locator('#integrity')).to_contain_text('2 linked')
+                expect(page.locator('#integrity')).to_contain_text('1 duplicates')
+                with page.expect_download() as download:
+                    page.locator('#export').click()
+                report=json.loads(Path(download.value.path()).read_text())
+                assert report['captures']==3 and report['linked_minutes']==20 and report['capture_interval_minutes']['median']==10
+                assert report['publication']['paired']==1 and report['publication']['verified']==1 and report['publication']['missing']==2
+                assert report['sources']['dwt']['attempts']==3 and report['scenarios']['dwt']['hypothetical_removed_attempts']==1
+                assert report['scenarios']['dwt']['delay'] is None and report['scenarios']['dwt']['availability'] is None
+                conflict=json.loads(json.dumps(recs[1]));conflict['duration_ms']=99
+                page.locator('#files').set_input_files([payload('conflict.json',conflict),payload('invalid.json',{'schema':'<script>alert(1)</script>'})])
+                expect(page.locator('#status')).to_contain_text('Processed 7 files')
+                expect(page.locator('#integrity')).to_contain_text('1 conflicts quarantined')
+                expect(page.locator('#integrity')).to_contain_text('1 rejected')
+                expect(page.locator('#integrity')).to_contain_text('0 linked')
+                page.locator('#reset').click();expect(page.locator('#integrity')).to_contain_text('0 captures')
+                expect(page.locator('#export')).to_be_disabled()
+                assert not errors and not outgoing and len(requests)==before_lab
+                print('PASS D5-Lab actual origin, staged link, incremental imports, statistics, conflict, export, reset, mobile, no analysis network')
                 browser.close()
         finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()
