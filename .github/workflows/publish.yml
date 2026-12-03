@@ -71,7 +71,7 @@ jobs:
           cp board.css board.js legacy.html site/
           cp dashboard.css dashboard.js classic-board.html site/
           mkdir -p site/modules
-          cp modules/observations.mjs site/modules/
+          cp modules/observations.mjs modules/presentation.mjs modules/media.mjs site/modules/
           cp camera-timeout-lab.html camera-timeout-lab.js camera-one-tap-timeout.html camera-one-tap-timeout.js site/
           cp camera-resume-candidates.html camera-resume-candidates.js site/
           cp camera-alternatives.html site/

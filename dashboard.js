@@ -1,4 +1,6 @@
-import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=pilot02';
+import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=030a1';
+import { createPresentation } from './modules/presentation.mjs?v=030a1';
+import { createCamera } from './modules/media.mjs?v=030a1';
 (function(){
 'use strict';
 const D=window.NexusDecision;
@@ -13,39 +15,7 @@ const stamp=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString(unde
 const age=s=>D.age(s,Date.now());
 const primary=sourceKey;
 
-const source=dir=>store.data?.sources?.[primary(dir)];
-function classify(id,dir,lane=store.lane){return classifyObservation(store.data,id,dir,store.vehicle,lane,D);}
-function displayModel(id,dir){
- if(store.vehicle==='passenger'&&store.lane==='nexus'){
-  if(dir==='us')return {paired:true,canadaGeneral:false,
-    parts:[{category:'nexus',v:classify(id,dir,'nexus')},{category:'regular',v:classify(id,dir,'regular')}]};
-  // A published CBSA passenger reading is *general*, never a NEXUS inspection wait.
-  const selected=classify(id,dir,'nexus'),portClosed=selected.kind==='closed';
-  return {paired:false,canadaGeneral:!portClosed,
-    parts:[{category:portClosed?'nexus':'regular',v:portClosed?selected:classify(id,dir,'regular')}]};
- }
- return {paired:false,canadaGeneral:false,parts:[{category:store.lane,v:classify(id,dir)}]};
-}
-function sortIds(){
- if(store.sort==='fixed')return [...IDS];
- const dir=store.sort,category=dir==='ca'&&store.vehicle==='passenger'&&store.lane==='nexus'?'regular':store.lane;
- return [...IDS].sort((a,b)=>{
-   const x=classify(a,dir,category),y=classify(b,dir,category);
-   const good=z=>z.kind==='current';
-   if(good(x)!==good(y))return good(x)?-1:1;
-   if(good(x)&&x.minutes!==y.minutes)return x.minutes-y.minutes;
-   return IDS.indexOf(a)-IDS.indexOf(b);
- });
-}
-function sortStatus(){
- if(store.sort==='fixed')return {paused:false,eligible:0,description:''};
- const dir=store.sort,category=dir==='ca'&&store.vehicle==='passenger'&&store.lane==='nexus'?'regular':store.lane;
- const eligible=IDS.filter(id=>classify(id,dir,category).kind==='current').length;
- const description=(dir==='ca'?'Canada ':'USA ')+
-   (dir==='ca'&&store.vehicle==='passenger'&&store.lane==='nexus'?'general passenger':
-     (store.vehicle==='commercial'?'commercial ':'')+({regular:'Regular',nexus:'NEXUS',ready:'Ready',fast:'FAST'}[category]||category));
- return {paused:eligible===0,eligible,description};
-}
+const {source,classify,displayModel,sortIds,sortStatus,collectNotices,coverage}=createPresentation({store,D,IDS,NAMES,sourceKey,classifyObservation,availability});
 const categoryLabel=c=>({regular:'Regular',nexus:'NEXUS',ready:'Ready',fast:'FAST'}[c]||c);
 // Historical numerics may be shown only with an explicit old-report label.
  // Never use historical or unverified values to sort, rank or report lane counts.
@@ -60,7 +30,7 @@ const countFor=v=>v.kind==='current'&&Number.isInteger(v.raw?.lanes_open)&&
 const countLabel=n=>n===null?'--':String(n);
 function readingState(v){
  const sourceAge=v.raw?.observation_at&&Number.isFinite(age(v.raw.observation_at))?Math.round(age(v.raw.observation_at)):null;
- return v.kind==='current'?'recent report':
+ return v.kind==='current'?(sourceAge!==null?'recent report · '+sourceAge+'m':'recent report'):
   v.kind==='stale'?'old report'+(sourceAge!==null?' · '+sourceAge+'m':''):
   v.kind==='closed'?(v.undated?'source-reported closed · time unknown':'source-reported closed'):
   v.kind==='unsupported'?'agency N/A':
@@ -76,7 +46,7 @@ function cell(id,dir){
  const operatorCurrent=dwt?.kind==='current'||dwt?.kind==='reported_zero';
  const operatorLabel=operatorCurrent?', DWT reports '+dwt.count+' NEXUS '+(dwt.count===1?'lane':'lanes')+' open':'';
  let visual='',laneCount='',sub='',kind=v.kind,spoken='';
- const wrap=document.documentElement?.dataset?.largeText==='true'||m.parts.some(p=>p.v.kind==='current'&&p.v.minutes>=100);
+ const wrap=document.documentElement?.dataset?.largeText==='true'||m.parts.some(p=>['current','stale'].includes(p.v.kind)&&p.v.minutes>=100);
  if(pairIsPortClosed(m)){
   kind='closed';visual='Closed';sub='Source-reported port closure · time unknown';
   spoken='CBP reports this direction closed. ';
@@ -95,7 +65,7 @@ function cell(id,dir){
   const exceptions=m.parts.filter(p=>p.v.kind!=='current').map(p=>categoryLabel(p.category)+' '+readingState(p.v));
   sub=oldBoth?(source(dir)?.status==='ok'&&age(source(dir)?.retrieved_at)<=20?
     'Both old reports · '+Math.round(age(nx.raw.observation_at))+'m':
-    'Both historical · source not current'):exceptions.join(' · ');
+    'Both historical · source not current'):exceptions.length?exceptions.join(' · '):Math.abs(age(nx.raw?.observation_at)-age(reg.raw?.observation_at))<1?'Both observed '+Math.round(age(nx.raw?.observation_at))+'m ago':m.parts.map(p=>categoryLabel(p.category)+' '+readingState(p.v)).join(' · ');
   laneCount=n!==null||r!==null?'<span class="lanes">'+countLabel(n)+' / '+countLabel(r)+' lanes</span>':'';
   spoken=m.parts.map(p=>categoryLabel(p.category)+' '+spokenValue(p.v)+
     ', CBP observed '+stamp(p.v.raw?.observation_at)+
@@ -105,7 +75,7 @@ function cell(id,dir){
   laneCount=operatorCurrent?'<span class="lanes">'+dwt.count+' '+(dwt.count===1?'lane':'lanes')+' · DWT</span>'
     :v.kind==='current'&&dir==='us'&&Number.isInteger(v.raw?.lanes_open)&&v.raw.lanes_open>=0
      ?'<span class="lanes">'+v.raw.lanes_open+' '+(v.raw.lanes_open===1?'lane':'lanes')+'</span>':'';
-  sub=v.kind==='stale'?'Old report'+(sourceAge!==null?' · '+sourceAge+'m':''):
+  sub=v.kind==='current'?(sourceAge!==null?'Observed '+sourceAge+'m ago':'Recent report'):v.kind==='stale'?'Old report'+(sourceAge!==null?' · '+sourceAge+'m':''):
     v.kind==='closed'?(v.undated?'Source-reported closure · time unknown':'Source-reported closure'):v.kind==='unsupported'?'Not applicable':
     v.kind==='unpublished'?(operatorCurrent?'Wait not published':'Not published'):v.kind==='unavailable'?'Unavailable':'';
   visual=Number.isInteger(v.minutes)&&['current','stale'].includes(v.kind)
@@ -124,28 +94,9 @@ function cell(id,dir){
  * agency observation time. Notice wording must remain "source reports".
  * NEXUS schedule countdown thresholds remain Proposed and are not enabled.
  */
-function collectNotices(data,now=Date.now()){
- if(!data||D.age(data.generated_at,now)>D.SNAPSHOT_RECENT_AGE)return [];
- const notices=[];
- for(const id of IDS)for(const dir of ['ca','us']){
-  const agency=dir==='ca'?'CBSA':'CBP',src=data.sources?.[dir==='ca'?'cbsa':'cbp'];
-  const port=data.directions?.[dir]?.[id];
-  if(!port||!D.sourceEvidence(src,data,now).fresh)continue;
-  const prefix=NAMES[id]+' · '+(dir==='ca'?'Canada':'USA');
-  if(/^\s*(temporarily\s+)?closed\b/i.test(port.port_status||'')){
-   notices.push({id,dir,type:'closure',priority:0,
-    text:prefix+' · '+agency+' reports port closed (time unknown)'});
-  }else if(D.noticeKind(port.notice)==='operational'){
-   notices.push({id,dir,type:'advisory',priority:1,
-    text:prefix+' · '+agency+' operational advisory'});
-  }
- }
- notices.sort((a,b)=>a.priority-b.priority||
-  IDS.indexOf(a.id)-IDS.indexOf(b.id)||
-  (a.dir===b.dir?0:a.dir==='ca'?-1:1));
- return notices;
-}
+function updateHTML(node,html){if(node.innerHTML!==html)node.innerHTML=html;}
 function renderNotices(){
+ const focused=document.activeElement?.closest?.('#noticesList button[data-crossing]')?.dataset;
  const all=collectNotices(store.data);
  const first=all[0]||null;
  $('notices').hidden=!first;
@@ -155,6 +106,7 @@ function renderNotices(){
   $('noticesMore').hidden=true;
   $('noticesList').hidden=true;
   $('noticesList').innerHTML='';
+  if(focused)$('coverageTitle').focus?.({preventScroll:true});
   return;
  }
  $('noticeText').textContent=first.text;
@@ -166,31 +118,35 @@ function renderNotices(){
  more.textContent=(store.noticesExpanded?'Hide':'Show')+' '+remaining.length+' more '+(remaining.length===1?'notice':'notices');
  more.setAttribute('aria-expanded',String(store.noticesExpanded&&!!remaining.length));
  $('noticesList').hidden=!store.noticesExpanded||!remaining.length;
- $('noticesList').innerHTML=remaining.length&&store.noticesExpanded?
+ updateHTML($('noticesList'),remaining.length&&store.noticesExpanded?
   remaining.map(n=>'<button type="button" class="notice-list-button" data-crossing="'+n.id+
    '" data-direction="'+n.dir+'">'+escape(n.text)+' <span aria-hidden="true">›</span></button>').join('')
-  :'';
+  :'');
+ if(focused){const next=$('noticesList').querySelector?.(`button[data-crossing="${focused.crossing}"][data-direction="${focused.direction}"]`);(next||$('noticeOpen')).focus?.({preventScroll:true});}
 }
 function render(){
  const sort=sortStatus();
  $('caHeading').innerHTML='<span class="country-flag" aria-hidden="true">🇨🇦</span><span>To Canada</span>'+(store.sort==='ca'&&!sort.paused?' <span class="sort-arrow" aria-hidden="true">↓</span>':'');
+ $('caHeading').setAttribute('aria-sort',store.sort==='ca'&&!sort.paused?'ascending':'none');
+ $('usHeading').setAttribute('aria-sort',store.sort==='us'&&!sort.paused?'ascending':'none');
  $('usHeading').innerHTML='<span class="country-flag" aria-hidden="true">🇺🇸</span><span>To USA</span>'+(store.sort==='us'&&!sort.paused?' <span class="sort-arrow" aria-hidden="true">↓</span>':'');
  const sortNames={fixed:'crossing order',ca:'lowest Canada wait',us:'lowest USA wait'};
  $('sortToggle').setAttribute('aria-label','Sort crossings; selected order: '+sortNames[store.sort]+(sort.paused?'; paused because no current qualifying waits':''));
  $('sortToggle').textContent='Sorting: '+({fixed:'Crossing order',ca:'Lowest Canada wait',us:'Lowest USA wait'}[store.sort])+(sort.paused?' (paused)':'')+' ▾';
  $('sortStatus').hidden=store.sort==='fixed'||sort.eligible===IDS.length;
- $('sortStatus').textContent=sort.paused?'Sorting paused — no current '+sort.description+' waits. Old reports are not ranked.':sort.eligible===1?'Only 1 of 3 '+sort.description+' waits is current; comparison unavailable.':sort.eligible+' of 3 '+sort.description+' waits are eligible; other reports are not ranked.';
+ const sortMessage=sort.paused?'Sorting paused — no current '+sort.description+' waits. Old reports are not ranked.':sort.eligible===1?'Only 1 of 3 '+sort.description+' waits is current; comparison unavailable.':sort.eligible+' of 3 '+sort.description+' waits are eligible; other reports are not ranked.';
+ if($('sortStatus').textContent!==sortMessage)$('sortStatus').textContent=sortMessage;
  $('pairLegend').hidden=!(store.vehicle==='passenger'&&store.lane==='nexus');
  $('sortHint').textContent='Whole crossing rows move together. '+(sort.paused?
    'Sorting is paused because there are no fresh eligible '+sort.description+' waits; current display stays in crossing order.':
    store.sort==='fixed'?'Fixed crossing order.':store.sort==='ca'?
-   'Canada ranking uses CBSA general passenger waits in NEXUS mode.':
+   'Canada ranking uses '+sort.description+' inspection waits.':
    'USA ranking uses the selected '+categoryLabel(store.lane)+' category, not the faster Regular comparison.')+
    ' Historical reports are not ranked; this is not a full-trip ETA.';
  document.querySelectorAll('[data-sort]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.sort===store.sort)));
  const active=document.activeElement;
  const focusKey=active?.closest?.('#crossingRows button[data-crossing][data-direction]')?.dataset;
- $('crossingRows').innerHTML=sortIds().map(id=>'<div class="crossing-row" role="row"><span class="crossing-name" role="rowheader" aria-label="'+escape(NAMES[id])+'">'+escape(SHORT_NAMES[id])+'</span>'+cell(id,'ca')+cell(id,'us')+'</div>').join('');
+ updateHTML($('crossingRows'),sortIds().map(id=>'<div class="crossing-row" role="row"><span class="crossing-name" role="rowheader" aria-label="'+escape(NAMES[id])+'">'+escape(SHORT_NAMES[id])+'</span>'+cell(id,'ca')+cell(id,'us')+'</div>').join(''));
  if(focusKey)$('crossingRows').querySelector(`button[data-crossing="${focusKey.crossing}"][data-direction="${focusKey.direction}"]`)?.focus({preventScroll:true});
  const s=store.data?.sources||{},snap=age(store.data?.generated_at);
  const sourceRecent=!!store.data&&['cbp','cbsa'].every(k=>D.sourceEvidence(s[k],store.data).fresh);
@@ -198,11 +154,14 @@ function render(){
  const historicalCount=readings.filter(v=>v.kind==='stale').length;
  const missingCount=readings.filter(v=>v.kind==='unavailable').length;
  const exceptions=readings.some(v=>['stale','closed','unavailable'].includes(v.kind));
- const coverage=availability(store.data,store.vehicle,store.lane,D);
+ const counts=coverage();
  const coverageLabel=store.vehicle==='passenger'&&store.lane==='nexus'?'Canada general / USA NEXUS':'Canada / USA '+categoryLabel(store.lane);
- const msg=store.data?coverageLabel+': '+coverage.ca+'/3 · '+coverage.us+'/3 current. '+(coverage.ca<2&&coverage.us<2?'No comparable current waits.':coverage.ca<2||coverage.us<2?'Comparison limited to one direction.':'Comparison available.'):'Waiting for official reports.';
- $('coverageStatus').textContent=msg;
- $('coverageStatus').hidden=!store.data;
+ const msg=store.data?coverageLabel+': '+counts.ca+'/3 · '+counts.us+'/3 current.':store.error?'No qualifying snapshot. Try checking again.':'Waiting for official reports.';
+ const title=store.data?(counts.ca<2&&counts.us<2?'No comparable current waits':counts.ca<2||counts.us<2?'Comparison limited to one direction':'Current comparison available'):(store.error?'Official snapshot unavailable':'Checking official reports');
+ if($('coverageTitle').textContent!==title)$('coverageTitle').textContent=title;
+ if($('coverageStatus').textContent!==msg)$('coverageStatus').textContent=msg;
+ $('coverageStatus').hidden=false;
+ $('availabilityPanel').dataset.state=store.error?'error':counts.ca<2||counts.us<2?'limited':'ready';
  const healthy=sourceRecent&&!exceptions&&!store.error;
  const noData=!store.data||!Number.isFinite(snap);
  $('statusDot').dataset.state=healthy?'ok':noData?'error':'warn';
@@ -216,7 +175,8 @@ function render(){
    (snap>D.SNAPSHOT_RECENT_AGE?' · Snapshot overdue':'')+
    (historicalCount?' · '+historicalCount+' older '+(historicalCount===1?'report':'reports'):'')+
    (missingCount?' · '+missingCount+' unavailable':'');
- $('summary').textContent=store.error?freshness+' · '+store.error:freshness;
+ const summary=store.error?freshness+' · '+store.error:freshness;
+ if($('summary').textContent!==summary)$('summary').textContent=summary;
  $('sourceDetails').setAttribute('aria-label','Official source freshness: '+freshness+'. Open diagnostics');
  renderNotices();
 
@@ -225,7 +185,7 @@ function render(){
 }
 function renderDiagnostics(){
  const s=store.data?.sources||{};
- $('diagnosticBody').innerHTML='<p>Snapshot assembled: '+escape(stamp(store.data?.generated_at))+'</p><p>Browser retrieved: '+escape(stamp(store.lastFetch))+'</p>'+Object.entries(s).map(([k,v])=>'<p><strong>'+escape(k.toUpperCase())+'</strong>: '+escape(v.status||'unknown')+' · retrieval '+escape(stamp(v.retrieved_at))+' · last success '+escape(stamp(v.last_success_at||v.retrieved_at))+(v.cache_reused?' · cached':'')+'</p>').join('')+'<p>Source retrieval does not establish observation freshness. Missing data is never zero.</p>';
+ updateHTML($('diagnosticBody'),'<p>Snapshot assembled: '+escape(stamp(store.data?.generated_at))+'</p><p>Browser retrieved: '+escape(stamp(store.lastFetch))+'</p>'+Object.entries(s).map(([k,v])=>'<p><strong>'+escape(k.toUpperCase())+'</strong>: '+escape(v.status||'unknown')+' · retrieval '+escape(stamp(v.retrieved_at))+' · last success '+escape(stamp(v.last_success_at||v.retrieved_at))+(v.cache_reused?' · cached':'')+'</p>').join('')+'<p>Source retrieval does not establish observation freshness. Missing data is never zero.</p>');
 }
 
 function renderDetail(){
@@ -242,7 +202,7 @@ function renderDetail(){
  $('detailNote').textContent=(m.canadaGeneral?'This is the CBSA general passenger inspection wait, not a dedicated NEXUS wait. ':'')+
     m.parts.map(p=>categoryLabel(p.category)+': '+p.v.reason).join(' · ');
  const p=store.data?.directions?.[dir]?.[id];
- const freshNotice=v.src?.status==='ok'&&age(v.src.retrieved_at)<=20&&age(store.data?.generated_at)<=20;
+ const freshNotice=D.sourceEvidence(v.src,store.data).fresh;
  const alerts=[];
  if(freshNotice&&/^\s*(temporarily\s+)?closed\b/i.test(p?.port_status||''))alerts.push('Official port status: '+p.port_status);
  if(freshNotice&&D.noticeKind(p?.notice)==='operational')alerts.push('Official advisory: '+p.notice);
@@ -282,20 +242,63 @@ function renderDetail(){
    '. CBSA general passenger waits are separate; no Canada-bound NEXUS inspection wait is published by the current CBSA source.';
  }
  $('cameraViewer').href='./classic-board.html?direction='+encodeURIComponent(dir)+'&crossing='+encodeURIComponent(id);
- $('cameraViewer').textContent='Open camera viewer · '+SHORT_NAMES[id]+' · '+(dir==='ca'?'Canada':'USA');
+ $('cameraViewer').textContent=id==='gordie'?'Camera not available':'View camera · '+SHORT_NAMES[id]+' · '+(dir==='ca'?'Canada':'USA');
+ $('cameraViewer').hidden=id==='gordie';
+ $('cameraUnavailable').hidden=id!=='gordie';
 }
-function openDetail(id,dir='ca'){
- store.openedFrom={id,dir};
- store.selected=id;store.direction=dir;renderDetail();
- $('detailDialog').showModal();$('detailTitle').focus();
+let media=null;
+let restoring=false;
+const expanded=()=>Number.isFinite(window.innerWidth)&&window.innerWidth>=840&&document.documentElement?.dataset?.largeText!=='true';
+function recordSurface(surface){
+ if(!restoring&&typeof history!=='undefined'&&history.pushState)history.pushState({...history.state,nexusSurface:surface,id:store.selected,dir:store.direction},'');
 }
-function closeDialog(id){
- $(id).close();
+function rememberDetail(){if(!restoring&&typeof history!=='undefined'&&history.state?.nexusSurface==='detail')history.replaceState({...history.state,id:store.selected,dir:store.direction},'');}
+function showDetail(){
+ const el=$('detailDialog');
+ const pane=expanded()&&typeof el.show==='function';
+ el.dataset.pane=pane?'true':'false';
+ if(!el.open){if(pane)el.show();else el.showModal();}
+}
+function adaptDetail(){
+ const el=$('detailDialog');if(!el.open)return;
+ const next=expanded()&&typeof el.show==='function'?'true':'false';
+ if(el.dataset.pane!==next){const active=document.activeElement;el.close();showDetail();if(active&&el.contains?.(active))active.focus?.({preventScroll:true});}
+}
+function openDetail(id,dir='ca',trigger=null){
+ const already=$('detailDialog').open;
+ store.openedFrom={id,dir,trigger};store.selected=id;store.direction=dir;renderDetail();
+ showDetail();$('detailTitle').focus();
+ if(!already)recordSurface('detail');else rememberDetail();
+}
+function closeDialog(id,fromHistory=false){
+ const el=$(id);if(el.open)el.close();
  if(id==='detailDialog'&&store.openedFrom){
-  const {id:crossing,dir}=store.openedFrom;
-  $('crossingRows').querySelector('button[data-crossing="'+crossing+'"][data-direction="'+dir+'"]')?.focus();
+  const {id:crossing,dir,trigger}=store.openedFrom;
+  if(trigger?.isConnected&&trigger.closest?.('#notices'))trigger.focus();else $('crossingRows').querySelector?.('button[data-crossing="'+crossing+'"][data-direction="'+dir+'"]')?.focus();
  }
  if(id==='settingsDialog')store.settingsTrigger?.focus?.();
+ if(id==='sourceDialog')store.sourceTrigger?.focus?.();
+ const surface={detailDialog:'detail',settingsDialog:'settings',sourceDialog:'source'}[id];
+ if(!fromHistory&&typeof history!=='undefined'&&history.state?.nexusSurface===surface)history.back();
+}
+function openAux(id,title,trigger,surface){
+ if(surface==='source')store.sourceTrigger=trigger;else store.settingsTrigger=trigger;
+ if(!$(id).open){$(id).showModal();recordSurface(surface);}
+ $(title).focus();
+}
+function restoreSurface(event){
+ restoring=true;
+ const target=event.state?.nexusSurface;
+ if(media?.isOpen()&&target!=='camera')media.close(true);
+ if(target!=='source'&&$('sourceDialog').open)closeDialog('sourceDialog',true);
+ if(target!=='settings'&&target!=='source'&&$('settingsDialog').open)closeDialog('settingsDialog',true);
+ if(!['detail','camera','settings','source'].includes(target)&&$('detailDialog').open)closeDialog('detailDialog',true);
+ if(target==='detail'&&event.state.id&&IDS.includes(event.state.id)&&(!$('detailDialog').open||store.selected!==event.state.id||store.direction!==event.state.dir))openDetail(event.state.id,event.state.dir==='us'?'us':'ca');
+ if(target==='settings'&&!$('settingsDialog').open)openAux('settingsDialog','settingsTitle',$('settingsOpen'),'settings');
+ if(target==='source'&&!$('sourceDialog').open)openAux('sourceDialog','sourceTitle',$('sourceDetails'),'source');
+ // Forward never starts an external media stream without an explicit action.
+ if(target==='camera'&&event.state.id&&IDS.includes(event.state.id)){openDetail(event.state.id,event.state.dir==='us'?'us':'ca');history.replaceState({...event.state,nexusSurface:'detail'},'');}
+ restoring=false;
 }
 function updateLanes(){
  const sel=$('laneSelect'),allowed=categories[store.vehicle];
@@ -305,13 +308,14 @@ function updateLanes(){
 }
 async function refresh(){
  if(store.busy)return;store.busy=true;
+ $('refresh').setAttribute('aria-busy','true');if(store.manualRefresh||!store.data)$('refreshState').textContent='Checking latest snapshot…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),13000);
  try{
   const next=await loadSnapshot(fetch,controller.signal,D);
   if(!store.data||Date.parse(next.generated_at)>=Date.parse(store.data.generated_at))store.data=next;
   store.lastFetch=new Date().toISOString();store.error=null;
  }catch(e){store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
- finally{clearTimeout(timer);store.busy=false;render();}
+ finally{clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
 }
 
 function syncLargeText(){
@@ -322,44 +326,60 @@ function syncLargeText(){
 
 
 function init(){
+ if(typeof history!=='undefined'&&history.state?.nexusSurface)history.replaceState({...history.state,nexusSurface:null},'');
  syncLargeText();
- window.addEventListener('resize',()=>{syncLargeText();render()});
+ window.addEventListener('resize',()=>{syncLargeText();adaptDetail();render()});
  window.addEventListener('resize',syncLargeText);
+ window.addEventListener('popstate',restoreSurface);
+ media=createCamera({document,window,onOpen:()=>recordSurface('camera'),onClose:fromHistory=>{if(!fromHistory&&typeof history!=='undefined'&&history.state?.nexusSurface==='camera')history.back();}});
+ $('cameraViewer').addEventListener('click',e=>{e.preventDefault();if(store.selected!=='gordie')media.open(store.selected,store.direction,$('cameraViewer'));});
  updateLanes();
- try{const t=localStorage.getItem('nexus-theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t;}catch{}
- $('themeToggle').setAttribute('aria-label','Switch to '+((document.documentElement.dataset.theme||(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark'?'light':'dark')+' mode');
- $('themeToggle').addEventListener('click',()=>{
-  const active=document.documentElement.dataset.theme||(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light');
-  const next=active==='dark'?'light':'dark';
-  document.documentElement.dataset.theme=next;
-  try{localStorage.setItem('nexus-theme',next)}catch{}
-  $('themeToggle').setAttribute('aria-label','Switch to '+(next==='dark'?'light':'dark')+' mode');
- });
+ let appearance='system';
+ try{const t=localStorage.getItem('nexus-theme');if(t==='dark'||t==='light')appearance=t;}catch{}
+ const scheme=window.matchMedia?.('(prefers-color-scheme: dark)');
+ function applyTheme(choice,persist=false){
+  appearance=choice;
+  if(choice==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=choice;
+  if(persist)try{if(choice==='system')localStorage.removeItem('nexus-theme');else localStorage.setItem('nexus-theme',choice)}catch{}
+  const dark=choice==='dark'||(choice==='system'&&scheme?.matches);
+  $('themeToggle').setAttribute('aria-label','Switch to '+(dark?'light':'dark')+' mode');
+  $('themeToggle').innerHTML=dark?'<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>':'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>';
+  document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeChoice===choice)));
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#111923':'#f7f9fc');
+ }
+ applyTheme(appearance);
+ scheme?.addEventListener?.('change',()=>{if(appearance==='system')applyTheme('system')});
+ $('themeToggle').addEventListener('click',()=>applyTheme(appearance==='dark'||(appearance==='system'&&scheme?.matches)?'light':'dark',true));
+ document.querySelectorAll('[data-theme-choice]').forEach(b=>b.addEventListener('click',()=>applyTheme(b.dataset.themeChoice,true)));
  $('sortToggle').addEventListener('click',()=>{$('sortMenu').hidden=!$('sortMenu').hidden;$('sortToggle').setAttribute('aria-expanded',String(!$('sortMenu').hidden))});
  $('sortMenu').addEventListener('click',e=>{
   const b=e.target.closest('[data-sort]');if(!b)return;
   store.sort=b.dataset.sort;try{localStorage.setItem(key,store.sort)}catch{}
-  $('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false');render();
+  $('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false');render();$('sortToggle').focus();
  });
  $('vehicleSelect').addEventListener('change',e=>{store.vehicle=e.target.value;store.lane='regular';updateLanes();render()});
  $('laneSelect').addEventListener('change',e=>{store.lane=e.target.value;render()});
  $('crossingRows').addEventListener('click',e=>{const b=e.target.closest('[data-crossing]');if(b)openDetail(b.dataset.crossing,b.dataset.direction||'ca')});
- $('noticeOpen').addEventListener('click',e=>{const {crossing:id,direction:dir}=e.currentTarget.dataset;if(id)openDetail(id,dir||'ca')});
+ $('noticeOpen').addEventListener('click',e=>{const {crossing:id,direction:dir}=e.currentTarget.dataset;if(id)openDetail(id,dir||'ca',e.currentTarget)});
  $('noticesMore').addEventListener('click',()=>{store.noticesExpanded=!store.noticesExpanded;renderNotices()});
- $('noticesList').addEventListener('click',e=>{const b=e.target.closest('button[data-crossing][data-direction]');if(b)openDetail(b.dataset.crossing,b.dataset.direction)});
- $('sourceDetails').addEventListener('click',e=>{store.settingsTrigger=e.currentTarget;$('settingsDialog').showModal();$('settingsTitle').focus()});
- $('settingsOpen').addEventListener('click',e=>{store.settingsTrigger=e.currentTarget;$('settingsDialog').showModal();$('settingsTitle').focus()});
+ $('noticesList').addEventListener('click',e=>{const b=e.target.closest('button[data-crossing][data-direction]');if(b)openDetail(b.dataset.crossing,b.dataset.direction,b)});
+ $('sourceDetails').addEventListener('click',e=>openAux('sourceDialog','sourceTitle',e.currentTarget,'source'));
+ $('settingsSources').addEventListener('click',e=>openAux('sourceDialog','sourceTitle',e.currentTarget,'source'));
+ $('sourceClose').addEventListener('click',()=>closeDialog('sourceDialog'));
+ ['detailDialog','settingsDialog','sourceDialog'].forEach(id=>$(id).addEventListener('cancel',e=>{e.preventDefault();closeDialog(id)}));
+ $('settingsOpen').addEventListener('click',e=>openAux('settingsDialog','settingsTitle',e.currentTarget,'settings'));
  $('detailClose').addEventListener('click',()=>closeDialog('detailDialog'));
  $('settingsClose').addEventListener('click',()=>closeDialog('settingsDialog'));
- $('detailCa').addEventListener('click',()=>{store.direction='ca';renderDetail()});
- $('detailUs').addEventListener('click',()=>{store.direction='us';renderDetail()});
+ $('detailCa').addEventListener('click',()=>{store.direction='ca';renderDetail();rememberDetail()});
+ $('detailUs').addEventListener('click',()=>{store.direction='us';renderDetail();rememberDetail()});
  $('resetSort').addEventListener('click',()=>{store.sort='fixed';try{localStorage.removeItem(key)}catch{}render()});
- $('refresh').addEventListener('click',refresh);
+ $('refresh').addEventListener('click',()=>{store.manualRefresh=true;refresh()});
  document.addEventListener('click',e=>{if(!e.target.closest('.sort-wrap')){$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false')}});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false')}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sortMenu').hidden){e.preventDefault();$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false');$('sortToggle').focus();return;}if(e.key==='Escape'&&$('detailDialog').open&&$('detailDialog').dataset.pane==='true'&&!$('settingsDialog').open&&!$('sourceDialog').open&&!media?.isOpen()){e.preventDefault();closeDialog('detailDialog')}});
+ $('pauseUpdates').addEventListener('click',()=>{store.paused=!store.paused;$('pauseUpdates').setAttribute('aria-pressed',String(!!store.paused));$('pauseUpdates').textContent=store.paused?'Resume automatic updates':'Pause automatic updates';$('refreshState').textContent=store.paused?'Automatic snapshot checks paused. Observation ages still expire.':'';if(!store.paused)refresh()});
  render();refresh();
- setInterval(()=>{if(!document.hidden)refresh()},60000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+ setInterval(()=>{if(!document.hidden&&!store.paused)refresh()},60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!store.paused)refresh()});
  setInterval(()=>{if(!document.hidden)render()},60000);
 }
 init();

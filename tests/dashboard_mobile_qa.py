@@ -70,8 +70,9 @@ def boot(page, data, large=False):
     }""", data)
     page.add_script_tag(content=(ROOT / "decision.js").read_text(encoding="utf-8"))
     model = (ROOT / "modules/observations.mjs").read_text(encoding="utf-8").replace("export ", "")
-    dashboard = re.sub(r"^import[^\n]*\n", "", (ROOT / "dashboard.js").read_text(encoding="utf-8"), count=1)
-    page.add_script_tag(content="(()=>{" + model + "\nconst classifyObservation=classify;\n" + dashboard + "\n})();")
+    dashboard = re.sub(r"^import[^\n]*\n", "", (ROOT / "dashboard.js").read_text(encoding="utf-8"), flags=re.M)
+    extra = "\n".join((ROOT / "modules" / name).read_text(encoding="utf-8").replace("export ", "") for name in ("presentation.mjs", "media.mjs"))
+    page.add_script_tag(content="(()=>{" + model + "\n" + extra + "\nconst classifyObservation=classify;\n" + dashboard + "\n})();")
     page.wait_for_function("document.querySelectorAll('#crossingRows .crossing-row').length === 3")
     page.wait_for_function("!document.querySelector('#summary').textContent.includes('Checking')")
 
@@ -95,7 +96,7 @@ def check_geometry(page, width, large=False):
     for selector in ("#vehicleSelect", "#laneSelect",
                      ".wait-cell[data-crossing=tunnel][data-direction=ca]"):
         box = rect(page, selector)
-        assert box["height"] >= 43.5, f"Touch target too small: {selector}, {box}"
+        assert box["height"] >= 47.5, f"Touch target too small: {selector}, {box}"
         assert box["x"] >= -1 and box["x"] + box["width"] <= width + 1, (
             f"Target extends beyond viewport: {selector}, {box}")
     if large:
@@ -172,7 +173,7 @@ def test_interactions(page):
     page.locator("#settingsOpen").click()
     assert page.locator("#settingsDialog").evaluate("(el)=>el.open")
     assert page.locator("#settingsTitle").evaluate("(el)=>document.activeElement===el")
-    assert rect(page, "#settingsClose")["height"] >= 43.5
+    assert rect(page, "#settingsClose")["height"] >= 47.5
     page.locator("#sortToggle").click()
     page.locator('#sortMenu [data-sort="us"]').click()
     assert "Lowest USA wait" in page.locator("#sortToggle").inner_text()

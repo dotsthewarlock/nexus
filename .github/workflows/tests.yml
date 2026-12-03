@@ -48,9 +48,12 @@ jobs:
           fi
       - name: Primary mobile browser QA at 320/360/390/430 and 200% text
         run: python tests/dashboard_mobile_qa.py
-      - name: Native browser-origin acceptance and provider probe
-        timeout-minutes: 5
-        run: python pilot/tests/origin_acceptance.py
+      - name: Obtain exact comparison baseline (read only)
+        run: |
+          git cat-file -e 8f4e68b0ec117ff7029dadc169d26d1b8a1639f9^{commit} || git fetch --depth=1 origin 8f4e68b0ec117ff7029dadc169d26d1b8a1639f9
+      - name: M3 rebuilt presentation actual-origin, accessibility and baseline provider acceptance
+        timeout-minutes: 7
+        run: python pilot/tests/m3_acceptance.py
       - name: Candidate live collector connectivity (no private credentials)
         timeout-minutes: 5
         run: |
