@@ -11,7 +11,7 @@
   };
   const OFFICIAL={tunnel:'https://www.dwtunnel.com/',ambassador:{us:'https://www.ambassadorbridge.com/into-the-united-states/',ca:'https://www.ambassadorbridge.com/into-canada/'}};
 const LABELS={ambassador:'Ambassador Bridge',tunnel:'Detroit–Windsor Tunnel'};
-const BRIDGE_DEFAULT_ZOOM=4;
+const BRIDGE_DEFAULT_ZOOM=2;
 const BRIDGE_DEFAULT_FRAMING={left:.20,up:.50};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function createCamera({document,window,onOpen,onClose}){
@@ -33,8 +33,8 @@ export function createCamera({document,window,onOpen,onClose}){
     $('cameraFrame').style.transform=scale===1?'':'translate('+bridgeZoom.x+'px, '+bridgeZoom.y+'px) scale('+scale+')';
     const surface=$('cameraZoomSurface');
     surface.setAttribute('aria-pressed',String(scale>1));
-    surface.setAttribute('aria-label',scale>1?'Pan bridge camera with arrow keys; Enter to fit':'Enter to zoom bridge camera to 4 times');
-    $('cameraZoomHint').textContent=scale>1?'Drag to pan · Tap to fit':'Tap to zoom 4×';
+    surface.setAttribute('aria-label',scale>1?'Pan bridge camera with arrow keys; Enter to fit':'Enter to zoom bridge camera to '+BRIDGE_DEFAULT_ZOOM+' times');
+    $('cameraZoomHint').textContent=scale>1?'Drag to pan · Tap to fit':'Tap to zoom '+BRIDGE_DEFAULT_ZOOM+'×';
     $('cameraZoomControls').querySelectorAll('button').forEach(b=>
       b.setAttribute('aria-pressed',String(Number(b.dataset.scale)===scale)));
   }
