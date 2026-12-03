@@ -21,8 +21,9 @@ concurrency:
 
 jobs:
   publish:
-    # This exact release push must not initiate extra collection. Ordinary runs unchanged.
-    if: ${{ !(github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') }}
+    # Reserved release/rollback markers suppress only main push collections.
+    # Identity enforcement is separate; ordinary schedule and recovery runs remain unchanged.
+    if: ${{ !((github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics'))) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
