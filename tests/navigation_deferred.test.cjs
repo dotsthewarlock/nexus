@@ -35,7 +35,7 @@ assert.match(html,/id="detailProvenance"/);
 assert.match(html,/id="detailSchedule"/);
 assert.match(html,/id="crossingRows"/);
 assert.match(html,/id="cameraViewer"/);
-assert.match(app,/async function refresh\(\)/);
+assert.match(app,/async function refresh\(reason='initial'\)/);
 assert.match(app,/NexusDecision/);
 assert.match(app,/document\.addEventListener\('visibilitychange'/);
 assert.match(app,/localStorage\.removeItem\(key\)/,
