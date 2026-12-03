@@ -1,7 +1,7 @@
 import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
 import { createPresentation } from './modules/presentation.mjs?v=031a1';
 import { createCamera } from './modules/media.mjs?v=031a1';
-import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=1';
+import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=2';
 (function(){
 'use strict';
 const D=window.NexusDecision;
@@ -10,7 +10,7 @@ const $=id=>document.getElementById(id);
 const key='nexus-m1-sort';
 const categories={passenger:[['regular','Regular'],['nexus','NEXUS'],['ready','Ready']],commercial:[['regular','Regular'],['fast','FAST']]};
 const clientDiagnostics=createClientDiagnostics();
-let diagnosticFirstSeen=null,diagnosticSeenKey=null,diagnosticSessionActive=true;
+let diagnosticFirstSeen=null,diagnosticSeenKey=null,diagnosticSessionActive=true,diagnosticGeneration=0;
 const diagnosticAgeSeconds=(value,now)=>{const n=D.age(value,now);return Number.isFinite(n)?Math.min(86400,Math.round(n*60)):null};
 function recordRefreshEvidence(reason,transition,duration,completed,received){
  try{
@@ -22,7 +22,7 @@ function recordRefreshEvidence(reason,transition,duration,completed,received){
   for(const [k,[dir,vehicle,lane]] of Object.entries(groups)){
    const cells=IDS.map(id=>classifyObservation(data,id,dir,vehicle,lane,D,now));
    const ages=cells.filter(v=>['current','stale'].includes(v.kind)).map(v=>diagnosticAgeSeconds(v.raw?.observation_at,now)).filter(x=>x!==null);
-   freshness[k]={current:cells.filter(v=>v.kind==='current').length,min_observation_age_seconds:ages.length?Math.min(...ages):null,max_observation_age_seconds:ages.length?Math.max(...ages):null};
+   freshness[k]={current:cells.filter(v=>v.kind==='current').length,states:cells.map(v=>v.kind),min_observation_age_seconds:ages.length?Math.min(...ages):null,max_observation_age_seconds:ages.length?Math.max(...ages):null};
   }
   const operator=D.dwtNexusLane?.(data,'tunnel','ca','passenger','nexus',now);
   clientDiagnostics.recordRefresh({reason,transition,duration_ms:duration,completed_at:completed.toISOString(),received_at:received?.toISOString()??null,first_seen_at:diagnosticFirstSeen,selection:{vehicle:store.vehicle,lane:store.lane},snapshot:{assembled_at:data?.generated_at,run_id:data?.collection?.run_id},snapshot_age_seconds:diagnosticAgeSeconds(data?.generated_at,now),freshness,operator_report_current:['current','reported_zero'].includes(operator?.kind)});
@@ -327,7 +327,11 @@ function updateLanes(){
  sel.value=store.lane;
 }
 async function refresh(reason='initial'){
- if(store.busy)return;store.busy=true;clientDiagnostics.add('refresh_started');
+ if(store.busy)return;store.busy=true;
+ // Periodic completions contain timing and outcome; omit their separate start
+ // marker so equivalent adjacent unchanged checks can be compacted.
+ const diagnosticEpoch=diagnosticGeneration;
+ if(diagnosticSessionActive&&reason!=='periodic')clientDiagnostics.add('refresh_started');
  let transition='failed',received=null,started=null;
  try{started=performance.now()}catch{}
  $('refresh').setAttribute('aria-busy','true');if(store.manualRefresh||!store.data)$('refreshState').textContent='Checking latest snapshot…';
@@ -340,7 +344,7 @@ async function refresh(reason='initial'){
   }else transition='older';
   received=new Date();store.lastFetch=received.toISOString();store.error=null;
  }catch(e){transition=e.name==='AbortError'?'timeout':'failed';store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
- finally{let duration=null;try{if(Number.isFinite(started))duration=Math.max(0,Math.min(600000,Math.round(performance.now()-started)))}catch{}recordRefreshEvidence(reason,transition,duration,received||new Date(),received);clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
+ finally{let duration=null;try{if(Number.isFinite(started))duration=Math.max(0,Math.min(600000,Math.round(performance.now()-started)))}catch{}if(diagnosticEpoch===diagnosticGeneration)recordRefreshEvidence(reason,transition,duration,received||new Date(),received);clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
 }
 
 function syncLargeText(){
@@ -354,14 +358,15 @@ function init(){
  clientDiagnostics.add('module_ready');
  window.addEventListener('error',()=>{if(diagnosticSessionActive)clientDiagnostics.add('app_error')});
  window.addEventListener('unhandledrejection',()=>{if(diagnosticSessionActive)clientDiagnostics.add('unhandled_rejection')});
- window.addEventListener('pagehide',()=>{diagnosticSessionActive=false;diagnosticFirstSeen=null;diagnosticSeenKey=null;clientDiagnostics.clear()});
+ window.addEventListener('pagehide',()=>{diagnosticSessionActive=false;diagnosticGeneration++;diagnosticFirstSeen=null;diagnosticSeenKey=null;clientDiagnostics.clear();const field=$('diagnosticExport'),status=$('diagnosticExportStatus');if(field){field.value='';field.hidden=true}if(status)status.textContent=''});
  window.addEventListener('pageshow',()=>{diagnosticSessionActive=true});
  // Export is entirely local and explicit; clipboard denial exposes a manual copy field.
  $('copyDiagnostics')?.addEventListener('click',async()=>{
-  const text=clientDiagnostics.export(store,window.innerWidth);
-  const field=$('diagnosticExport'),status=$('diagnosticExportStatus');
-  try{await navigator.clipboard.writeText(text);field.hidden=true;field.value='';status.textContent='Sanitized diagnostics copied.';}
-  catch{field.value=text;field.hidden=false;field.focus();field.select();status.textContent='Clipboard unavailable. Select and copy the diagnostic text.';}
+  if(!diagnosticSessionActive)return;
+  const epoch=diagnosticGeneration,field=$('diagnosticExport'),status=$('diagnosticExportStatus');
+  let text;try{text=clientDiagnostics.export(store,window.innerWidth)}catch{status.textContent='Diagnostics unavailable.';return}
+  try{await navigator.clipboard.writeText(text);if(epoch!==diagnosticGeneration)return;field.hidden=true;field.value='';status.textContent='Sanitized diagnostics copied.';}
+  catch{if(epoch!==diagnosticGeneration)return;field.value=text;field.hidden=false;field.focus();field.select();status.textContent='Clipboard unavailable. Select and copy the diagnostic text.';}
  });
  if(typeof history!=='undefined'&&history.state?.nexusSurface)history.replaceState({...history.state,nexusSurface:null},'');
  syncLargeText();

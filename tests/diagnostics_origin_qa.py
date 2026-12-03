@@ -51,6 +51,7 @@ def main():
                     assert sum('/data/live.json' in u for u in requests)==before+1
                 completed_check(lambda:page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"))
                 completed_check(lambda:page.evaluate("window.__minuteCallbacks[0]()"))
+                completed_check(lambda:page.evaluate("window.__minuteCallbacks[0]()"))
                 # Pause, resume (one existing snapshot request), then pause to isolate export effects.
                 page.locator('#settingsOpen').click();page.locator('#pauseUpdates').click()
                 completed_check(lambda:page.locator('#pauseUpdates').click())
@@ -78,8 +79,13 @@ def main():
                 assert all(initial['freshness'][k]['current']==3 and 60<=initial['freshness'][k]['min_observation_age_seconds']<=240 for k in ('ca_regular','us_regular','us_nexus','ca_selected','us_selected'))
                 assert all(r['duration_ms'] is not None and r['duration_ms']>=0 for r in refreshes)
                 assert all(r['first_seen_at']==initial['first_seen_at'] for r in refreshes if r['snapshot']['run_id']=='123456789')
-                assert len(text.encode())<=16384
-                assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=50
+                assert len(text.encode())<=262144
+                assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=720
+                assert v['retention']['record_limit']==720 and v['retention']['byte_limit']==262144 and not v['retention']['truncated']
+                summaries=[e for e in v['events'] if 'aggregate' in e]
+                assert len(summaries)==1 and summaries[0]['refresh']['reason']=='periodic' and summaries[0]['aggregate']['check_count']==2
+                assert summaries[0]['aggregate']['latency']['sample_count']==2 and summaries[0]['aggregate']['latency']['missing_count']==0
+                assert v['retention']['retained_checks']==len(refreshes)+1
                 page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('PRIVATE_CLIPBOARD_ERROR')}}})")
                 button.click();field=page.locator('#diagnosticExport');expect(field).to_be_visible();expect(field).to_be_focused();assert field.get_attribute('readonly') is not None;assert 'PRIVATE_CLIPBOARD_ERROR' not in field.input_value()
                 page.set_viewport_size({'width':320,'height':640});page.add_style_tag(content='html{font-size:32px!important}')
@@ -90,6 +96,10 @@ def main():
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                 assert page.locator('#sourceDialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
                 box=field.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=321,box
+                assert len(requests)==before and not outgoing
+                page.evaluate("window.dispatchEvent(new Event('pagehide'));window.dispatchEvent(new Event('pageshow'))")
+                assert not field.is_visible() and field.input_value()==''
+                button.click();expect(field).to_be_visible();cleared=json.loads(field.input_value());assert not cleared['events'] and cleared['retention']['dropped_records']==0
                 assert len(requests)==before and not outgoing
                 page.locator('#sourceClose').click();page.wait_for_function('!history.state?.nexusSurface');expect(page.locator('#sourceDetails')).to_be_focused();assert field.input_value()=='' and not field.is_visible()
                 state['fail']=False;page.reload(wait_until='domcontentloaded');expect(page.locator('#summary')).to_contain_text('CBSA checked');page.locator('#sourceDetails').click();page.locator('#copyDiagnostics').click();v=json.loads(page.evaluate('window.__copied'));assert 'refresh_failed' not in [e['code'] for e in v['events']];assert not errors and not outgoing
