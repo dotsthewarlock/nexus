@@ -216,6 +216,8 @@
       '" '+(id==='gordie'?'disabled':'')+'>'+icon+'</button></div>';
   }
   function render(){
+    // Keep keyboard focus on the same camera across the asynchronous snapshot render.
+    const focusedCamera=document.activeElement?.dataset?.camera;
     $('intoUs').setAttribute('aria-pressed',String(direction==='us'));
     $('intoCa').setAttribute('aria-pressed',String(direction==='ca'));
     const s=source(),snap=snapshotAge(),name=direction==='us'?'CBP':'CBSA';
@@ -256,7 +258,12 @@
     }).join('');
     $('crossingRows').querySelectorAll('button[data-camera]:not(:disabled)')
       .forEach(b=>b.addEventListener('click',()=>openCamera(b.dataset.camera)));
-    if(contextPending){const button=$('crossingRows').querySelector('button[data-camera="'+requestedCrossing+'"]:not(:disabled)');if(button){contextPending=false;button.focus({preventScroll:true});button.scrollIntoView({block:'nearest'});}}
+    const focusId=contextPending?requestedCrossing:focusedCamera;
+    if(IDS.includes(focusId)){
+      const button=$('crossingRows').querySelector('button[data-camera="'+focusId+'"]:not(:disabled)');
+      if(button){button.focus({preventScroll:true});if(contextPending)button.scrollIntoView({block:'nearest'});}
+    }
+    contextPending=false;
     $('freshnessNote').textContent='“Checked” is the last successful official data retrieval, not the age of the agency observation. '+
       'Canada-bound NEXUS cells show CBSA published hours, not live NEXUS waits or confirmed open lanes. '+
       'Ambassador scheduled lane counts and Tunnel operator-listed counts are distinct from live operation. '+
