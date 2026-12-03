@@ -16,7 +16,8 @@ from urllib.request import Request, urlopen
 MAX_RESPONSE_BYTES = 1_500_000
 DASHBOARD_ASSETS = ('dashboard.css', 'dashboard.js', 'decision.js',
                     'classic-board.html', 'board.css', 'board.js', 'modules/observations.mjs',
-                    'modules/presentation.mjs', 'modules/media.mjs', 'modules/diagnostics.mjs')
+                    'modules/presentation.mjs', 'modules/media.mjs', 'modules/diagnostics.mjs',
+                    'capture-diagnostics.html')
 
 
 def cache_busted_url(url, run_id):
