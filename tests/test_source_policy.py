@@ -28,8 +28,8 @@ class SourcePolicyTests(TestCase):
             'cbsa_hours': {'status': 'ok', 'retrieved_at': stamp, 'last_success_at': stamp},
             'ontario511': {'status': 'ok', 'retrieved_at': stamp, 'last_success_at': stamp},
         }
-        previous['directions'] = {'us': {'ambassador': {'standard': {'minutes': 5}}},
-                                  'ca': {'tunnel': {'standard': {'minutes': 10}}}}
+        previous['directions'] = {'us': {'ambassador': {'standard': {'status':'reported','minutes': 5,'observation_at':stamp}}},
+                                  'ca': {'tunnel': {'standard': {'status':'reported','minutes': 10,'observation_at':stamp}}}}
         previous['supplemental']['dwt'] = {'us': {'lane_counts': {'nexus': 1}}}
         previous['supplemental']['cbsa_nexus_hours'] = {'tunnel': {'groups': []}}
         previous['supplemental']['ontario511_events'] = []

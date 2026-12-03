@@ -1,0 +1,213 @@
+{
+  "now": "2026-12-02T18:00:00Z",
+  "cases": [
+    {
+      "id": "recent",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": true,
+        "historical": true
+      }
+    },
+    {
+      "id": "boundary20",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T17:40:00Z",
+        "last_success_at": "2026-12-02T17:40:00Z"
+      },
+      "snapshot": "2026-12-02T17:40:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": true,
+        "historical": true
+      }
+    },
+    {
+      "id": "old21",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T17:39:00Z",
+        "last_success_at": "2026-12-02T17:39:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": false,
+        "historical": true
+      }
+    },
+    {
+      "id": "expiry120",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T16:00:00Z",
+        "last_success_at": "2026-12-02T16:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": false,
+        "historical": true
+      }
+    },
+    {
+      "id": "expired121",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T15:59:00Z",
+        "last_success_at": "2026-12-02T15:59:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "retained",
+      "source": {
+        "status": "error",
+        "retained_previous": true,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T16:01:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": false,
+        "retained": true,
+        "fresh": false,
+        "historical": true
+      }
+    },
+    {
+      "id": "retained_expired",
+      "source": {
+        "status": "error",
+        "retained_previous": true,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T15:59:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": false,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "invalid_promoted",
+      "source": {
+        "status": "ok",
+        "retained_previous": true,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": false,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "error",
+      "source": {
+        "status": "error",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": false,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "future_retrieval",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T18:03:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "clock_skew",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T18:02:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T18:00:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": true,
+        "historical": true
+      }
+    },
+    {
+      "id": "expired_snapshot",
+      "source": {
+        "status": "ok",
+        "retained_previous": false,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T18:00:00Z"
+      },
+      "snapshot": "2026-12-02T15:59:00Z",
+      "expected": {
+        "verified": true,
+        "retained": false,
+        "fresh": false,
+        "historical": false
+      }
+    },
+    {
+      "id": "retained_expired_snapshot",
+      "source": {
+        "status": "error",
+        "retained_previous": true,
+        "retrieved_at": "2026-12-02T18:00:00Z",
+        "last_success_at": "2026-12-02T17:50:00Z"
+      },
+      "snapshot": "2026-12-02T15:59:00Z",
+      "expected": {
+        "verified": false,
+        "retained": true,
+        "fresh": false,
+        "historical": false
+      }
+    }
+  ]
+}

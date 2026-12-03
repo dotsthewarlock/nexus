@@ -30,6 +30,18 @@
     return minutes < -CLOCK_SKEW_MIN ? Infinity : Math.max(0,minutes);
   }
 
+  // Shared source clocks: a fetch is not an observation, and retained reports
+  // cannot be revived by a new snapshot. Presentation tiers remain view-specific.
+  function sourceEvidence(source,snapshot,now=Date.now()) {
+    const retrievedAge=age(source?.retrieved_at,now), snapshotAge=age(snapshot?.generated_at,now),
+      lastSuccessAge=age(source?.last_success_at,now);
+    const verified=source?.status==='ok'&&!source.retained_previous;
+    const retained=source?.status==='error'&&source.retained_previous===true&&lastSuccessAge<=READING_EXPIRE_AGE;
+    return {verified,retained,retrievedAge,snapshotAge,lastSuccessAge,
+      fresh:verified&&retrievedAge<=SNAPSHOT_RECENT_AGE&&snapshotAge<=SNAPSHOT_RECENT_AGE,
+      historical:(verified&&retrievedAge<=READING_EXPIRE_AGE||retained)&&snapshotAge<=READING_EXPIRE_AGE};
+  }
+
   // Owner-selected interpretation: DWT NexusLaneCount reports open NEXUS
   // lanes Detroit -> Windsor. This is not an inspection wait or additive total.
   // Every clock is independent: a fresh HTTP request cannot renew old data.
@@ -95,9 +107,9 @@
     const port=data?.directions?.[direction]?.[id]||{};
     const source=data?.sources?.[direction==='us'?'cbp':'cbsa'];
     const retrievedAge=age(source?.retrieved_at,now);
-    const sourceRecent=source?.status==='ok' && retrievedAge<=SNAPSHOT_RECENT_AGE;
-    const historicalFallback=source?.status==='error' && source?.retained_previous===true &&
-      age(source?.last_success_at,now)<=READING_EXPIRE_AGE;
+    const evidence=sourceEvidence(source,data,now);
+    const sourceRecent=evidence.verified && retrievedAge<=SNAPSHOT_RECENT_AGE;
+    const historicalFallback=evidence.retained;
     const sourceReading=raw=>{
       const r=reading(raw,data,now);
       // Failed sources may display explicitly OLD, provenance-preserved values.
@@ -105,7 +117,9 @@
       if(historicalFallback)
         return Number.isInteger(r.minutes) && r.kind!=='unavailable'
           ? {kind:'old',minutes:r.minutes,age:r.age} : {kind:'unavailable',minutes:null,age:r.age};
-      if(source?.status!=='ok' || !Number.isFinite(retrievedAge))
+      if(!evidence.historical || !evidence.verified || !Number.isFinite(retrievedAge))
+        return {kind:'unavailable',minutes:null,age:r.age};
+      if(raw?.status==='closed' && raw.observation_at && age(raw.observation_at,now)>READING_AGING_AGE)
         return {kind:'unavailable',minutes:null,age:r.age};
       if(!sourceRecent && (usable(r)||r.kind==='closed'||r.kind==='not_applicable'))
         return Number.isInteger(r.minutes)
@@ -173,7 +187,7 @@
   }
   const toMinutes=x=>{const m=/^(\d{1,2}):(\d{2})$/.exec(String(x||''));return m&&Number(m[1])<=24&&Number(m[2])<60?Number(m[1])*60+Number(m[2]):null;};
   function publishedNexusWindow(data,id,direction,now=Date.now()) {
-    if(direction!=='ca'||data?.sources?.cbsa_hours?.status!=='ok')return 'unknown';
+    if(direction!=='ca'||data?.sources?.cbsa_hours?.status!=='ok'||data?.sources?.cbsa_hours?.retained_previous===true)return 'unknown';
     if(age(data.sources.cbsa_hours.retrieved_at,now)>2880||age(data.generated_at,now)>SNAPSHOT_RECENT_AGE)return 'unknown';
     const groups=data?.supplemental?.cbsa_nexus_hours?.[id]?.groups;
     if(!Array.isArray(groups)||!groups.length)return 'unknown';
@@ -214,7 +228,7 @@
     const unknown=reason=>({kind:'unknown',reason,next:null,source:'CBSA'});
     if(direction!=='ca')return unknown('No verified US-bound NEXUS schedule in current sources');
     const source=data?.sources?.cbsa_hours;
-    if(source?.status!=='ok'||age(source.retrieved_at,now)>2880||
+    if(source?.status!=='ok'||source?.retained_previous||age(source.retrieved_at,now)>2880||
       age(data?.generated_at,now)>SNAPSHOT_RECENT_AGE)
       return unknown('Published CBSA schedule is missing or outdated');
     const groups=data?.supplemental?.cbsa_nexus_hours?.[id]?.groups;
@@ -318,7 +332,7 @@
     const source=data?.sources?.[direction==='us'?'cbp':'cbsa'];
     const sourceAge=age(source?.retrieved_at,now);
     const snapshotAge=age(data?.generated_at,now);
-    const canCompare=source?.status==='ok'&&sourceAge<=RECOMMEND_MAX_AGE&&snapshotAge<=RECOMMEND_MAX_AGE;
+    const canCompare=sourceEvidence(source,data,now).verified&&sourceAge<=RECOMMEND_MAX_AGE&&snapshotAge<=RECOMMEND_MAX_AGE;
     const eligibleOthers=alternatives.filter(a=>a.isUsable&&a.noticeKind!=='operational'&&recommendationReady(a.primary));
     if(home.portClosed) {
       kind='closed';headline=`${home.name} reported closed`;
@@ -366,7 +380,7 @@
     }
     if(mode==='information')suggested=null;
     return {kind,headline,detail,suggested,home,alternatives,crossings,direction,mode,nexusSchedule:nxSchedule,
-      snapshotAge,sourceReady:source?.status==='ok'&&snapshotAge<=SNAPSHOT_RECENT_AGE&&sourceAge<=SNAPSHOT_RECENT_AGE,
+      snapshotAge,sourceReady:sourceEvidence(source,data,now).fresh,
       comparisonReady:canCompare};
   }
   function countrySide(lat,lon,accuracyMeters=Infinity) {
@@ -378,7 +392,7 @@
     if(lat>=42.345&&lat<=42.39&&lon>=-83.10&&lon<=-82.91)return 'us';
     return null;
   }
-  return {IDS,NAMES,age,reading,usable,recommendationReady,noticeKind,crossing,evaluate,publishedNexusWindow,
+  return {IDS,NAMES,age,sourceEvidence,reading,usable,recommendationReady,noticeKind,crossing,evaluate,publishedNexusWindow,
     countrySide,nextNexusSchedule,scheduledNexusLaneCount,dwtNexusLane,MAX_OPERATOR_AGE,READING_CURRENT_AGE,READING_AGING_AGE,READING_STALE_AGE,READING_EXPIRE_AGE,SNAPSHOT_RECENT_AGE,
     RECOMMEND_MAX_AGE,RECOMMEND_MAX_OBSERVATION_GAP};
 });

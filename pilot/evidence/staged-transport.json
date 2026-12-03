@@ -1,0 +1,6 @@
+{
+  "stage": "pass",
+  "http": "pass",
+  "browser": "blocked: ERR_BLOCKED_BY_ADMINISTRATOR; real module loading and origin persistence not established",
+  "fixture": "archived public snapshot; not current data"
+}

@@ -1,0 +1,269 @@
+--- a/board.js
++++ b/board.js
+@@ -22,6 +22,10 @@
+   const ago=n=>!Number.isFinite(n)?'time unknown':n<2?'just now':n<60?Math.floor(n)+'m ago':Math.floor(n/60)+'h '+Math.floor(n%60)+'m ago';
+   let direction='us',data=null,loadError='',lastFetch='',busy=false,lastTry=0,camera=null;
+   try{direction=localStorage.getItem('nexus-board-direction')==='ca'?'ca':'us'}catch{}
++  const requested=new URLSearchParams(typeof location==='undefined'?'':location.search);
++  const requestedDirection=requested.get('direction'),requestedCrossing=requested.get('crossing');
++  if(['ca','us'].includes(requestedDirection))direction=requestedDirection;
++  let contextPending=['ambassador','tunnel','gordie'].includes(requestedCrossing);
+   function source(){return data?.sources?.[direction==='us'?'cbp':'cbsa'];}
+   function sourceAge(){return D.age(source()?.retrieved_at,Date.now())}
+   function snapshotAge(){return D.age(data?.generated_at,Date.now())}
+@@ -252,6 +256,7 @@
+     }).join('');
+     $('crossingRows').querySelectorAll('button[data-camera]:not(:disabled)')
+       .forEach(b=>b.addEventListener('click',()=>openCamera(b.dataset.camera)));
++    if(contextPending){const button=$('crossingRows').querySelector('button[data-camera="'+requestedCrossing+'"]:not(:disabled)');if(button){contextPending=false;button.focus({preventScroll:true});button.scrollIntoView({block:'nearest'});}}
+     $('freshnessNote').textContent='“Checked” is the last successful official data retrieval, not the age of the agency observation. '+
+       'Canada-bound NEXUS cells show CBSA published hours, not live NEXUS waits or confirmed open lanes. '+
+       'Ambassador scheduled lane counts and Tunnel operator-listed counts are distinct from live operation. '+
+--- a/classic-board.html
++++ b/classic-board.html
+@@ -91,6 +91,6 @@
+   </details>
+ </dialog>
+ <script src="./decision.js?v=rc149-schedule"></script>
+-<script src="./board.js?v=board7" defer></script>
++<script src="./board.js?v=pilot02" defer></script>
+ </body>
+ </html>
+--- a/dashboard.js
++++ b/dashboard.js
+@@ -1,8 +1,7 @@
++import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot } from './modules/observations.mjs?v=pilot02';
+ (function(){
+ 'use strict';
+ const D=window.NexusDecision;
+-const IDS=['ambassador','tunnel','gordie'];
+-const NAMES={ambassador:'Ambassador Bridge',tunnel:'Detroit–Windsor Tunnel',gordie:'Gordie Howe International Bridge'};
+ const SHORT_NAMES={ambassador:'Ambassador',tunnel:'Tunnel',gordie:'Gordie Howe'};
+ const $=id=>document.getElementById(id);
+ const key='nexus-m1-sort';
+@@ -12,41 +11,10 @@
+ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const stamp=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'Unavailable';
+ const age=s=>D.age(s,Date.now());
+-const primary=dir=>dir==='ca'?'cbsa':'cbp';
+-
+-const rawKey=(lane=store.lane)=>lane==='regular'?(store.vehicle==='passenger'?'standard':'commercial'):lane;
++const primary=sourceKey;
++
+ const source=dir=>store.data?.sources?.[primary(dir)];
+-// Preserve the strictly source/category-bound classifier. The comparison model
+-// chooses what to present without ever re-labeling an agency measurement.
+-function classify(id,dir,lane=store.lane){
+- const src=source(dir),port=store.data?.directions?.[dir]?.[id],raw=port?.[rawKey(lane)];
+- const srcAge=age(src?.retrieved_at),snapAge=age(store.data?.generated_at);
+- const goodSource=src?.status==='ok'&&srcAge<=20&&snapAge<=20;
+- const retained=src?.status==='error'&&src?.retained_previous===true;
+- const unavailable=reason=>({kind:'unavailable',text:'--',minutes:null,raw,src,reason});
+- if(goodSource&&/^\s*(temporarily\s+)?closed\b/i.test(port?.port_status||''))
+-   return {kind:'closed',text:'Closed',minutes:null,raw,src,
+-    reason:'Recent official source reports this direction closed. Check the operator before travel.'};
+- if(store.vehicle==='passenger'&&lane==='nexus'&&dir==='ca')
+-   return {kind:'unpublished',text:'--',minutes:null,raw,src,
+-    reason:'CBSA does not publish separate Canada-bound NEXUS inspection waits. Published hours do not prove live lane operation.'};
+- if(!raw)return unavailable('No category-specific official wait is published for this crossing and direction.');
+- if(src?.status!=='ok'&&!retained)return unavailable('The official source is unavailable; no current wait can be verified.');
+- if(raw.status==='not_applicable')
+-   return goodSource?{kind:'unsupported',text:'N/A',minutes:null,raw,src,
+-     reason:'Agency field N/A; physical lane eligibility is not independently verified.'}
+-     :unavailable('Category applicability cannot be checked from a current report.');
+- const reported=D.reading(raw,store.data,Date.now());
+- if(reported.kind==='closed'&&goodSource&&(!raw.observation_at||age(raw.observation_at)<=20))
+-   return {kind:'closed',text:'Closed',minutes:null,raw,src,reason:'Recent source-reported category closure; verify before travel.'};
+- if(raw.status==='closed')return unavailable('Earlier closure report; present category operation unverified.');
+- if(!Number.isInteger(reported.minutes))return unavailable('No valid timestamped wait for this category.');
+- if(!goodSource||retained||!['current','aging'].includes(reported.kind))
+-   return {kind:'stale',text:reported.minutes+' min',minutes:reported.minutes,raw,src,
+-    reason:'Historical report, not a current wait.'};
+- return {kind:'current',text:reported.minutes+' min',minutes:reported.minutes,raw,src,
+-   reason:'Recent official inspection report; not a full-trip ETA.'};
+-}
++function classify(id,dir,lane=store.lane){return classifyObservation(store.data,id,dir,store.vehicle,lane,D);}
+ function displayModel(id,dir){
+  if(store.vehicle==='passenger'&&store.lane==='nexus'){
+   if(dir==='us')return {paired:true,canadaGeneral:false,
+@@ -94,12 +62,12 @@
+  const sourceAge=v.raw?.observation_at&&Number.isFinite(age(v.raw.observation_at))?Math.round(age(v.raw.observation_at)):null;
+  return v.kind==='current'?'recent report':
+   v.kind==='stale'?'old report'+(sourceAge!==null?' · '+sourceAge+'m':''):
+-  v.kind==='closed'?'source-reported closed':
++  v.kind==='closed'?(v.undated?'source-reported closed · time unknown':'source-reported closed'):
+   v.kind==='unsupported'?'agency N/A':
+   v.kind==='unpublished'?'wait not published':'unavailable';
+ }
+ function pairIsPortClosed(model){
+- return model.paired&&model.parts.every(p=>p.v.kind==='closed'&&p.v.reason.startsWith('Recent official source reports this direction closed'));
++ return model.paired&&model.parts.every(p=>p.v.kind==='closed'&&p.v.portClosed===true);
+ }
+ function cell(id,dir){
+  const m=displayModel(id,dir),v=m.parts[0].v;
+@@ -110,7 +78,7 @@
+  let visual='',laneCount='',sub='',kind=v.kind,spoken='';
+  const wrap=document.documentElement?.dataset?.largeText==='true'||m.parts.some(p=>p.v.kind==='current'&&p.v.minutes>=100);
+  if(pairIsPortClosed(m)){
+-  kind='closed';visual='Closed';sub='Source-reported port closure';
++  kind='closed';visual='Closed';sub='Source-reported port closure · time unknown';
+   spoken='CBP reports this direction closed. ';
+  }else if(m.paired){
+   kind='pair';
+@@ -138,7 +106,7 @@
+     :v.kind==='current'&&dir==='us'&&Number.isInteger(v.raw?.lanes_open)&&v.raw.lanes_open>=0
+      ?'<span class="lanes">'+v.raw.lanes_open+' '+(v.raw.lanes_open===1?'lane':'lanes')+'</span>':'';
+   sub=v.kind==='stale'?'Old report'+(sourceAge!==null?' · '+sourceAge+'m':''):
+-    v.kind==='closed'?'Source-reported closure':v.kind==='unsupported'?'Not applicable':
++    v.kind==='closed'?(v.undated?'Source-reported closure · time unknown':'Source-reported closure'):v.kind==='unsupported'?'Not applicable':
+     v.kind==='unpublished'?(operatorCurrent?'Wait not published':'Not published'):v.kind==='unavailable'?'Unavailable':'';
+   visual=Number.isInteger(v.minutes)&&['current','stale'].includes(v.kind)
+     ?'<span class="wait-number">'+escape(v.minutes)+'</span><span class="wait-unit"> min</span>'
+@@ -210,8 +178,8 @@
+  const sortNames={fixed:'crossing order',ca:'lowest Canada wait',us:'lowest USA wait'};
+  $('sortToggle').setAttribute('aria-label','Sort crossings; selected order: '+sortNames[store.sort]+(sort.paused?'; paused because no current qualifying waits':''));
+  $('sortToggle').textContent='Sorting: '+({fixed:'Crossing order',ca:'Lowest Canada wait',us:'Lowest USA wait'}[store.sort])+(sort.paused?' (paused)':'')+' ▾';
+- $('sortStatus').hidden=!sort.paused;
+- $('sortStatus').textContent=sort.paused?'Sorting paused — no current '+sort.description+' waits. Old reports are not ranked.':'';
++ $('sortStatus').hidden=store.sort==='fixed'||sort.eligible===IDS.length;
++ $('sortStatus').textContent=sort.paused?'Sorting paused — no current '+sort.description+' waits. Old reports are not ranked.':sort.eligible===1?'Only 1 of 3 '+sort.description+' waits is current; comparison unavailable.':sort.eligible+' of 3 '+sort.description+' waits are eligible; other reports are not ranked.';
+  $('pairLegend').hidden=!(store.vehicle==='passenger'&&store.lane==='nexus');
+  $('sortHint').textContent='Whole crossing rows move together. '+(sort.paused?
+    'Sorting is paused because there are no fresh eligible '+sort.description+' waits; current display stays in crossing order.':
+@@ -220,13 +188,21 @@
+    'USA ranking uses the selected '+categoryLabel(store.lane)+' category, not the faster Regular comparison.')+
+    ' Historical reports are not ranked; this is not a full-trip ETA.';
+  document.querySelectorAll('[data-sort]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.sort===store.sort)));
++ const active=document.activeElement;
++ const focusKey=active?.closest?.('#crossingRows button[data-crossing][data-direction]')?.dataset;
+  $('crossingRows').innerHTML=sortIds().map(id=>'<div class="crossing-row" role="row"><span class="crossing-name" role="rowheader" aria-label="'+escape(NAMES[id])+'">'+escape(SHORT_NAMES[id])+'</span>'+cell(id,'ca')+cell(id,'us')+'</div>').join('');
++ if(focusKey)$('crossingRows').querySelector(`button[data-crossing="${focusKey.crossing}"][data-direction="${focusKey.direction}"]`)?.focus({preventScroll:true});
+  const s=store.data?.sources||{},snap=age(store.data?.generated_at);
+  const sourceRecent=!!store.data&&snap<=20&&['cbp','cbsa'].every(k=>s[k]?.status==='ok'&&age(s[k].retrieved_at)<=20);
+  const readings=IDS.flatMap(id=>['ca','us'].flatMap(dir=>displayModel(id,dir).parts.map(p=>p.v)));
+  const historicalCount=readings.filter(v=>v.kind==='stale').length;
+  const missingCount=readings.filter(v=>v.kind==='unavailable').length;
+  const exceptions=readings.some(v=>['stale','closed','unavailable'].includes(v.kind));
++ const coverage=availability(store.data,store.vehicle,store.lane,D);
++ const coverageLabel=store.vehicle==='passenger'&&store.lane==='nexus'?'Canada general / USA NEXUS':'Canada / USA '+categoryLabel(store.lane);
++ const msg=store.data?coverageLabel+': '+coverage.ca+'/3 · '+coverage.us+'/3 current. '+(coverage.ca<2&&coverage.us<2?'No comparable current waits.':coverage.ca<2||coverage.us<2?'Comparison limited to one direction.':'Comparison available.'):'Waiting for official reports.';
++ $('coverageStatus').textContent=msg;
++ $('coverageStatus').hidden=!store.data;
+  const healthy=sourceRecent&&!exceptions&&!store.error;
+  const noData=!store.data||!Number.isFinite(snap);
+  $('statusDot').dataset.state=healthy?'ok':noData?'error':'warn';
+@@ -249,7 +225,7 @@
+ }
+ function renderDiagnostics(){
+  const s=store.data?.sources||{};
+- $('diagnosticBody').innerHTML='<p>Snapshot published: '+escape(stamp(store.data?.generated_at))+'</p><p>Browser retrieved: '+escape(stamp(store.lastFetch))+'</p>'+Object.entries(s).map(([k,v])=>'<p><strong>'+escape(k.toUpperCase())+'</strong>: '+escape(v.status||'unknown')+' · retrieval '+escape(stamp(v.retrieved_at))+' · last success '+escape(stamp(v.last_success_at||v.retrieved_at))+(v.cache_reused?' · cached':'')+'</p>').join('')+'<p>Source retrieval does not establish observation freshness. Missing data is never zero.</p>';
++ $('diagnosticBody').innerHTML='<p>Snapshot assembled: '+escape(stamp(store.data?.generated_at))+'</p><p>Browser retrieved: '+escape(stamp(store.lastFetch))+'</p>'+Object.entries(s).map(([k,v])=>'<p><strong>'+escape(k.toUpperCase())+'</strong>: '+escape(v.status||'unknown')+' · retrieval '+escape(stamp(v.retrieved_at))+' · last success '+escape(stamp(v.last_success_at||v.retrieved_at))+(v.cache_reused?' · cached':'')+'</p>').join('')+'<p>Source retrieval does not establish observation freshness. Missing data is never zero.</p>';
+ }
+ 
+ function renderDetail(){
+@@ -278,7 +254,7 @@
+      ' · source status '+escape(p.v.src?.status||'unavailable')+
+      ' · source retrieved '+escape(stamp(p.v.src?.retrieved_at))+
+      (countFor(p.v)!==null?' · '+countFor(p.v)+' category-specific lanes reported':'')+'</p>').join('')+
+-   '<p>Snapshot published: '+escape(stamp(store.data?.generated_at))+'</p>'+
++   '<p>Snapshot assembled: '+escape(stamp(store.data?.generated_at))+'</p>'+
+    (m.paired?'<p>NEXUS and Regular counts are separate CBP category reports. Physical additivity is unverified.</p>':'');
+  const sched=dir==='ca'&&store.vehicle==='passenger'&&store.lane==='nexus'&&D.nextNexusSchedule?D.nextNexusSchedule(store.data,id,'ca',Date.now()):null;
+  $('detailSchedule').hidden=!sched;
+@@ -302,10 +278,11 @@
+   $('detailDwtReport').textContent=lead+
+    ' DWT observed: '+stamp(operator?.observationAt)+
+    ' · DWT retrieved: '+stamp(operator?.retrievedAt)+
+-   ' · Nexus snapshot published: '+stamp(operator?.snapshotAt)+
++   ' · Nexus snapshot assembled: '+stamp(operator?.snapshotAt)+
+    '. CBSA general passenger waits are separate; no Canada-bound NEXUS inspection wait is published by the current CBSA source.';
+  }
+- $('cameraViewer').href='./classic-board.html';
++ $('cameraViewer').href='./classic-board.html?direction='+encodeURIComponent(dir)+'&crossing='+encodeURIComponent(id);
++ $('cameraViewer').textContent='Open camera viewer · '+SHORT_NAMES[id]+' · '+(dir==='ca'?'Canada':'USA');
+ }
+ function openDetail(id,dir='ca'){
+  store.openedFrom={id,dir};
+@@ -333,7 +310,7 @@
+   const res=await fetch('./data/live.json?ts='+Date.now(),{cache:'no-store',signal:controller.signal});
+   if(!res.ok)throw Error('HTTP '+res.status);
+   const next=await res.json();
+-  if(!['nexus-live-v2','nexus-live-v1'].includes(next.schema)||!next.sources||!next.directions||!Number.isFinite(Date.parse(next.generated_at)))throw Error('Invalid published snapshot');
++  if(!validSnapshot(next,D))throw Error('Invalid published snapshot');
+   if(!store.data||Date.parse(next.generated_at)>=Date.parse(store.data.generated_at))store.data=next;
+   store.lastFetch=new Date().toISOString();store.error=null;
+  }catch(e){store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
+--- a/index.html
++++ b/index.html
+@@ -6,7 +6,7 @@
+   <meta name="theme-color" content="#f7f9fb">
+   <meta name="description" content="Nexus Windsor–Detroit border inspection waits, both directions and three crossings.">
+   <title>Nexus - Commuter · Border inspection waits</title>
+-  <link rel="stylesheet" href="./dashboard.css?v=m3-stale2">
++  <link rel="stylesheet" href="./dashboard.css?v=pilot02">
+ </head>
+ <body>
+ <main class="app-shell" id="main">
+@@ -42,6 +42,7 @@
+   </section>
+ 
+   <p class="pair-legend" id="pairLegend" hidden>USA: <strong>NEXUS first / Regular second</strong>, independently reported. Canada: CBSA general passenger wait.</p>
++  <p class="sort-paused" id="coverageStatus" role="status" hidden></p>
+   <p class="sort-paused" id="sortStatus" role="status" hidden></p>
+   <div class="source-summary" aria-live="polite" aria-atomic="true">
+     <span class="status-dot" id="statusDot" aria-hidden="true"></span>
+@@ -104,6 +105,6 @@
+ </dialog>
+ 
+ <script src="./decision.js?v=rc149-dwt1"></script>
+-<script src="./dashboard.js?v=m3-stale2" defer></script>
++<script type="module" src="./dashboard.js?v=pilot02"></script>
+ </body>
+ </html>
+--- /dev/null
++++ b/modules/observations.mjs
+@@ -0,0 +1,44 @@
++// Nexus pilot v0.2: typed inspection observations and provenance-aware eligibility.
++// Legacy decision.js retains its public API; this module uses its existing thresholds.
++export const IDS=Object.freeze(['ambassador','tunnel','gordie']);
++export const NAMES=Object.freeze({ambassador:'Ambassador Bridge',tunnel:'Detroit–Windsor Tunnel',gordie:'Gordie Howe International Bridge'});
++export const sourceKey=dir=>dir==='ca'?'cbsa':'cbp';
++export const categoryKey=(vehicle,lane)=>lane==='regular'?(vehicle==='passenger'?'standard':'commercial'):lane;
++export const recordObject=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
++export function validSnapshot(data,D,now=Date.now()){
++ return recordObject(data)&&['nexus-live-v1','nexus-live-v2'].includes(data.schema)&&
++  recordObject(data.sources)&&recordObject(data.directions)&&Number.isFinite(D.age(data.generated_at,now));
++}
++export function observation(data,id,dir,vehicle,lane){
++ const source=sourceKey(dir),category=categoryKey(vehicle,lane),port=data?.directions?.[dir]?.[id],raw=port?.[category],src=data?.sources?.[source];
++ return {type:'inspection_wait',unit:'min',source,id,direction:dir,vehicle,category,
++  value:raw?.minutes??null,status:raw?.status??'missing',observationAt:raw?.observation_at??null,
++  retrievedAt:src?.retrieved_at??null,lastSuccessAt:src?.last_success_at??null,snapshotAt:data?.generated_at??null,
++  sourceStatus:src?.status??'missing',retained:src?.retained_previous===true,
++  firstSeenAt:data?.collection?.observation_tracker?.records?.[`${source}.${id}.${category}`]?.first_seen_at??null,raw,src,port};
++}
++export function classify(data,id,dir,vehicle,lane,D,now=Date.now(),threshold=D.READING_AGING_AGE){
++ const o=observation(data,id,dir,vehicle,lane),{raw,src,port}=o;
++ const age=s=>D.age(s,now),obsAge=age(o.observationAt),snapAge=age(o.snapshotAt),srcAge=age(o.retrievedAt);
++ const fresh=src?.status==='ok'&&!o.retained&&srcAge<=D.SNAPSHOT_RECENT_AGE&&snapAge<=D.SNAPSHOT_RECENT_AGE;
++ const retained=src?.status==='error'&&o.retained&&age(o.lastSuccessAt)<=D.READING_EXPIRE_AGE;
++ const result=(kind,text,reason,minutes=null,extra={})=>({kind,text,minutes,raw,src,reason,...extra});
++ const unavailable=reason=>result('unavailable','--',reason);
++ if(fresh&&/^\s*(temporarily\s+)?closed\b/i.test(port?.port_status||''))
++  return result('closed','Closed','Official source reports this direction closed; observation time unknown. Verify before travel.',null,{undated:true,portClosed:true});
++ if(dir==='ca'&&lane!=='regular')return result('unpublished','--','CBSA does not publish a separate Canada-bound '+lane.toUpperCase()+' inspection wait. Schedules do not prove live operation.');
++ if(!raw)return unavailable('No category-specific official wait is published for this crossing and direction.');
++ if((src?.status!=='ok'||o.retained)&&!retained)return unavailable('The official source is unavailable or its historical retention expired.');
++ if(raw.status==='not_applicable')return fresh?result('unsupported','N/A','Agency field N/A; physical lane eligibility is not independently verified.'):unavailable('Category applicability cannot be checked from a current report.');
++ if(raw.status==='closed'){
++  if(fresh&&!o.observationAt)return result('closed','Closed','Source-reported category closure; observation time unknown. Verify before travel.',null,{undated:true});
++  if(fresh&&obsAge<=D.READING_AGING_AGE)return result('closed','Closed','Recent source-reported category closure; verify before travel.');
++  return unavailable('Earlier or invalid closure report; present category operation unverified.');
++ }
++ if(raw.status!=='reported'||!Number.isInteger(o.value)||o.value<0||o.value>720||obsAge>D.READING_EXPIRE_AGE||snapAge>D.READING_EXPIRE_AGE||(!retained&&srcAge>D.READING_EXPIRE_AGE))return unavailable('No valid unexpired timestamped wait for this category.');
++ const current=fresh&&obsAge<=threshold;
++ return result(current?'current':'stale',o.value+' min',current?'Recent official inspection report; not a full-trip ETA.':'Historical report, not a current wait.',o.value);
++}
++export function availability(data,vehicle,lane,D,now=Date.now()){
++ return Object.fromEntries(['ca','us'].map(dir=>[dir,IDS.filter(id=>classify(data,id,dir,vehicle,dir==='ca'&&vehicle==='passenger'&&lane==='nexus'?'regular':lane,D,now).kind==='current').length]));
++}

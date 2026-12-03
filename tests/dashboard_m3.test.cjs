@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 const D=require('../decision.js');
 const original=fs.readFileSync('dashboard.js','utf8');
 const injected=original.replace(/\ninit\(\);\n\}\)\(\);\s*$/,
@@ -19,7 +20,7 @@ const node=id=>{
 };
 const dom={documentElement:{dataset:{largeText:'false'}},getElementById:node,querySelectorAll(){return[]}};
 const ctx={window:{NexusDecision:D},document:dom,localStorage:{getItem(){return null}},Date,Intl,Math,Number,console};
-vm.runInNewContext(injected,ctx,{filename:'dashboard.js'});
+dashboardModule.run(injected,ctx,{filename:'dashboard.js'});
 const qa=ctx.window.__m3qa;
 const at=m=>new Date(Date.now()-m*60000).toISOString();
 const sample=(mins,count=2,observed=2,extra={})=>({status:'reported',minutes:mins,
@@ -116,7 +117,7 @@ s=reset();s.sources.cbp.retrieved_at=at(36);
 assert.notEqual(qa.classify('ambassador','us','nexus').kind,'current');
 assert.notEqual(qa.classify('ambassador','us','regular').kind,'current');
 assert.match(qa.cell('ambassador','us'),/Both historical · source not current/);
-s=reset();s.sources.cbp.status='error';s.sources.cbp.retained_previous=true;
+s=reset();s.sources.cbp.status='error';s.sources.cbp.retained_previous=true;s.sources.cbp.last_success_at=s.sources.cbp.retrieved_at;
 assert.notEqual(qa.classify('ambassador','us','nexus').kind,'current');
 assert.doesNotMatch(qa.cell('ambassador','us'),/2 \/ 4 lanes/,'retained source is not recent lanes');
 s=reset();s.directions.us.ambassador.nexus.status='closed';

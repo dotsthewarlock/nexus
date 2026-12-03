@@ -14,7 +14,7 @@ for(const id of [
  'cameraZoomSurface','cameraZoomControls','cameraZoomHint'
 ]) assert.ok(html.includes('id="'+id+'"'),'missing modal UI '+id);
 for(const scale of [1,2,3,4]) assert.ok(html.includes('data-scale="'+scale+'"'));
-assert.ok(html.includes('board.js?v=board7')&&html.includes('board.css?v=board7'));
+assert.ok(html.includes('board.js?v=pilot02')&&html.includes('board.css?v=board7'));
 assert.ok(css.includes('touch-action: none')&&css.includes('.camera-metrics'));
 assert.ok(html.includes('id="cameraDetails"'),'source and schedule details must collapse');
 assert.ok(html.includes('id="cameraSourceDetails"'));
@@ -100,7 +100,7 @@ assert.notEqual(source,js);
 vm.runInNewContext(source,{
   document:dom,window:win,localStorage:{getItem(){return null},setItem(){}},
   fetch(){return new Promise(()=>{})},setInterval(){},setTimeout(){return 0},
-  clearTimeout(){},requestAnimationFrame(cb){cb()},AbortController,Intl,Date,Number,Math,Promise,Error
+  clearTimeout(){},requestAnimationFrame(cb){cb()},AbortController,URLSearchParams,Intl,Date,Number,Math,Promise,Error
 },{filename:'board.js'});
 const api=win.__cameraQa;
 const stamp=n=>new Date(Date.now()-n*60000).toISOString();

@@ -28,25 +28,15 @@ CATEGORIES = (
 NOT_PUBLISHED_CA = frozenset(("nexus", "ready", "fast"))
 
 # Nexus engineering display policy, not a CBP/CBSA agency update guarantee.
-SOURCE_RECENT_MINUTES = 20
-OBSERVATION_RECENT_MINUTES = 20
+try:
+    from scripts.observation_contract import age, source_evidence, SOURCE_RECENT_MINUTES, OBSERVATION_RECENT_MINUTES
+except ModuleNotFoundError:
+    from observation_contract import age, source_evidence, SOURCE_RECENT_MINUTES, OBSERVATION_RECENT_MINUTES
 
 
 def age_minutes(stamp, now):
-    if not isinstance(stamp, str) or not stamp.strip():
-        return None
-    try:
-        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            return None
-        value = (now.astimezone(timezone.utc) -
-                 dt.astimezone(timezone.utc)).total_seconds() / 60
-        # Match the decision engine's two-minute clock-skew tolerance.
-        if not math.isfinite(value) or value < -2:
-            return None
-        return max(0, value)
-    except (ValueError, OverflowError, TypeError):
-        return None
+    value=age(stamp,now)
+    return value if math.isfinite(value) else None
 
 
 def known_port_closed(port):
@@ -77,13 +67,10 @@ def cell(data, direction, crossing, category, now):
     directions = directions if isinstance(directions, dict) else {}
     source_name = "cbp" if direction == "us" else "cbsa"
     src = sources.get(source_name)
-    if not isinstance(src, dict) or src.get("status") != "ok":
+    if not isinstance(src, dict) or src.get("status") != "ok" or src.get("retained_previous"):
         return "Source unavailable"
 
-    src_age = age_minutes(src.get("retrieved_at"), now)
-    snap_age = age_minutes(data.get("generated_at"), now)
-    recent_source = (src_age is not None and src_age <= SOURCE_RECENT_MINUTES and
-                     snap_age is not None and snap_age <= SOURCE_RECENT_MINUTES)
+    recent_source = source_evidence(src,data,now)["fresh"]
 
     ports = directions.get(direction)
     port = ports.get(crossing) if isinstance(ports, dict) else None
@@ -108,7 +95,7 @@ def cell(data, direction, crossing, category, now):
         return "Agency field N/A"
 
     if status == "closed":
-        if observed is None or observed <= OBSERVATION_RECENT_MINUTES:
+        if reading.get("observation_at") is None or (observed is not None and observed <= OBSERVATION_RECENT_MINUTES):
             return "Lane closure reported"
         return "Older closure report"
 

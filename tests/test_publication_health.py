@@ -88,7 +88,7 @@ class PublicationVerificationTests(unittest.TestCase):
                 return json.dumps(expected).encode()
             if '/nexus/?' in url:
                 return b'HTML'
-            return url.split('?')[0].rsplit('/', 1)[1].encode()
+            return url.split('?')[0].split('/nexus/', 1)[1].encode()
         ok, attempts, msg = verify_publication.verify(
             expected, b'HTML', 'https://example.com/nexus/live.json',
             'https://example.com/nexus/', '42', attempts=1, fetch=fetch, assets=assets)

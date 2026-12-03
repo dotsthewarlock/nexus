@@ -33,7 +33,8 @@ def record_primary_observations(result, previous):
         key = 'cbp' if direction == 'us' else 'cbsa'
         source = result.get('sources', {}).get(key, {})
         source = source if isinstance(source, dict) else {}
-        successful_new_fetch = source.get('status') == 'ok' and not source.get('cache_reused')
+        at = source.get('retrieved_at') or result['generated_at']
+        successful_new_fetch = source.get('status') == 'ok' and not source.get('cache_reused') and not source.get('retained_previous')
         previous_source = previous.get('sources', {}).get(key, {})
         previous_source = previous_source if isinstance(previous_source, dict) else {}
         previous_checked = (previous_source.get('last_success_at') or previous_source.get('retrieved_at')

@@ -3,6 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 const D=require('../decision.js');
 const original=fs.readFileSync('dashboard.js','utf8');
 const injected=original.replace(/\ninit\(\);\n\}\)\(\);\s*$/,
@@ -22,7 +23,7 @@ function node(id){
 const ctx={window:{NexusDecision:D},
   document:{documentElement:{dataset:{largeText:'false'}},getElementById:node,querySelectorAll(){return []}},
   localStorage:{getItem(){return null}},Date,Intl,Math,Number,console};
-vm.runInNewContext(injected,ctx,{filename:'dashboard.js'});
+dashboardModule.run(injected,ctx,{filename:'dashboard.js'});
 const qa=ctx.window.__sourceQA;
 const ago=m=>new Date(Date.now()-m*60000).toISOString();
 const reading=(minutes=0,minutesAgo=2,more={})=>({
@@ -70,7 +71,7 @@ s=reset();s.generated_at=ago(35);
 assert.notEqual(qa.classify('ambassador','us').kind,'current',
   'newly fetched browser JSON cannot make published old data current');
 assert.equal(qa.collectNotices(s).length,0,'old snapshot cannot activate alerts');
-s=reset();s.sources.cbp.status='error';s.sources.cbp.retained_previous=true;
+s=reset();s.sources.cbp.status='error';s.sources.cbp.retained_previous=true;s.sources.cbp.last_success_at=s.sources.cbp.retrieved_at;
 assert.equal(qa.classify('ambassador','us').kind,'stale','failed source only historical');
 s=reset();s.sources.cbp.status='error';delete s.sources.cbp.retained_previous;
 assert.equal(qa.classify('ambassador','us').text,'--','failed source without prior cannot claim wait');
@@ -87,7 +88,7 @@ assert.notEqual(qa.classify('tunnel','ca').kind,'closed','unfresh port closure c
 s=reset();qa.store.lane='ready';
 assert.equal(qa.classify('ambassador','us').kind,'unsupported','verified N/A distinct from missing');
 assert.equal(qa.classify('tunnel','us').kind,'unavailable','missing Ready distinct from N/A');
-assert.equal(qa.classify('ambassador','ca').kind,'unavailable','no substitute regular for Ready');
+assert.equal(qa.classify('ambassador','ca').kind,'unpublished','CBSA does not publish Ready waits; no substitute regular');
 s=reset();qa.store.lane='nexus';
 assert.equal(qa.classify('ambassador','ca').kind,'unpublished','CBSA NEXUS inspection wait absent');
 assert.equal(qa.classify('ambassador','us').text,'3 min','NEXUS uses its own CBP report');

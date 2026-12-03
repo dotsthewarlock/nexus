@@ -1,0 +1,69 @@
+{
+  "spec": "NEXUS-PILOT v0.2",
+  "candidate": "v0.2.0-alpha.2",
+  "baseline": "2898177440e6df2ca2a76fd5540cd2057b13e70b",
+  "source_artifact": {
+    "run": 46976444456,
+    "artifact_id": 15657003257,
+    "sha256": "f9ac8e790856e10a20535578428b8db88432de0e40bd8d4ddebe568081357df4"
+  },
+  "verified_baseline_git_blobs": {
+    "app.js": "f12bdb7798288f3acfa8ca06fd69df270b08d3bf",
+    "board.css": "227c2be516a4fafaf6bbdccdf0ab2d1631c9b912",
+    "board.js": "54084e36949b42632c083b5cab66b0f2f899e2f3",
+    "camera-alternatives.html": "8b34785555d88a8d58111d71f1c0893d5188c268",
+    "camera-diagnostics.html": "b2a50d4c261c72a323dd60914b3215b73198c1a9",
+    "camera-lab-v3.html": "4cd1907af2a7b2b9c27166308b1052bd3bd92915",
+    "camera-mini-modal-lab.html": "a4f6b058ccb3db3343a794be55846c3c2f9f6008",
+    "camera-modal-autoplay.html": "6f6cd8ec60432878866c09f2c3f628cea6a25f6b",
+    "camera-modal-viability.html": "6a67fa7b945e82e49f113b7a30c1cf316df1833d",
+    "camera-navigation-lab.html": "14b5e8b1d7ce5e2179a30ee9aee534b6108177e1",
+    "camera-one-tap-lab.html": "2ed72a0b5bbf786ef7a44cb2a4528c0dd941762d",
+    "camera-one-tap-timeout.html": "ab5d9c4b1b3b6cca90e1fed2a240afda11ea6f79",
+    "camera-one-tap-timeout.js": "6ec2c4ffcac9a189918aee8654b9088c036da217",
+    "camera-pill-lifecycle.html": "ad6c7175ba1d13be3ac4ef6d4f7e072c2aedad2a",
+    "camera-playback-handoff.html": "23f1ffe569feceef996eb899e0763e250d6fa160",
+    "camera-player-control-lab.html": "e873834f9bf2ca38e3aa1d1aecac8d7776a64a27",
+    "camera-resume-candidates.html": "ec9729defc8e98fa99cd16df04aed2201630860e",
+    "camera-resume-candidates.js": "d114c757b5953d6d955e442a8be114f4b24398f2",
+    "camera-switch-reliability.html": "897cff2e9109715c986e1737e0458770e708f9ec",
+    "camera-timeout-lab.html": "e5aa3770f7d1adc582638c5e187fc40dc3a6256c",
+    "camera-timeout-lab.js": "3abc3069812a1cf184b6de275a725641b6138979",
+    "classic-board.html": "29e58b604402027c1453a5751e2be6fe0b1d4012",
+    "dashboard.css": "93af534597193c8fb0f95e9c656709de9a3f2662",
+    "dashboard.js": "869e0692e87a99dcdfa50e2b88236aa2a03968af",
+    "decision.js": "3239cffddb6fffb2e0dc1274154ef54cd0f0e388",
+    "index.html": "f00fd90ed34c458654324454948e9ef04e726298",
+    "legacy.html": "2f10b231f41899e464a1601649cfab6a364475c9",
+    "styles.css": "4a3acddfd87250397f7d9ab4bc2d674b65b719b4"
+  },
+  "repository_files_not_in_deployment_artifact": [
+    "camera-one-tap-pill.html"
+  ],
+  "modified_frontend": {
+    "board.js": {
+      "old_git_blob": "54084e36949b42632c083b5cab66b0f2f899e2f3",
+      "new_sha256": "a00bbdf338b65476872de3ac4932a24fa359eba44ff50ddb98628e515da746e2"
+    },
+    "classic-board.html": {
+      "old_git_blob": "29e58b604402027c1453a5751e2be6fe0b1d4012",
+      "new_sha256": "1e60860e982a2aeb97cad8b5ad0437c6db07456ee61db5c46936eac36ecedc6c"
+    },
+    "dashboard.js": {
+      "old_git_blob": "869e0692e87a99dcdfa50e2b88236aa2a03968af",
+      "new_sha256": "c32854205d3c3adef2985bcd9776f21289304bd820a24b8e7fc7edd89b4a2bf4"
+    },
+    "index.html": {
+      "old_git_blob": "f00fd90ed34c458654324454948e9ef04e726298",
+      "new_sha256": "ebb9ef156ff8c9e225a5395ef3cae566a4e7eeffbde5a23a9ff93526aea79c6d"
+    }
+  },
+  "added_frontend": [
+    "modules/observations.mjs"
+  ],
+  "untouched_baseline_frontend_count": 24,
+  "data": "unmodified archived snapshot, not a live feed",
+  "patch_verified_against_exact_staged_frontend": true,
+  "complete_source_tree": "106f79f9e371c02a06983cae78eadaf84efc8d8e",
+  "baseline_source_archive_verified": true
+}

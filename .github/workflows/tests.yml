@@ -35,6 +35,11 @@ jobs:
         run: node tests/dashboard_source_states.test.cjs
       - name: Approved M3 paired-display and sort semantics fixtures
         run: node tests/dashboard_m3.test.cjs
+      - name: Prototype observation and shared policy fixtures
+        run: |
+          node tests/pilot_policy.test.cjs
+          node pilot/tests/observations.test.mjs
+          node pilot/tests/parity.mjs
       - name: Prepare Chromium mobile QA
         run: |
           python -m pip install --disable-pip-version-check 'playwright==1.56.0'

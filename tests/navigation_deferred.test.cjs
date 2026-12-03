@@ -2,11 +2,12 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 
 const html=fs.readFileSync('index.html','utf8');
 const app=fs.readFileSync('dashboard.js','utf8');
 const publish=fs.readFileSync('.github/workflows/publish.yml','utf8');
-new vm.Script(app);
+dashboardModule.check(app);
 
 // Owner decision: navigation, route testing and destination collection are
 // deferred. Keep existing browser storage untouched for a future release.
@@ -26,7 +27,7 @@ for(const forbidden of [
 ]){
  assert.doesNotMatch(app,forbidden,'Deferred navigation code must not execute');
 }
-assert.match(html,/dashboard\.js\?v=m3-stale2/);
+assert.match(html,/dashboard\.js\?v=pilot02/);
 assert.match(publish,/cp dashboard\.css dashboard\.js classic-board\.html site\//);
 assert.doesNotMatch(publish,/cp dashboard\.css dashboard\.js destinations\.js routing\.js/);
 assert.match(html,/id="detailDialog"/);

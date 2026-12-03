@@ -57,7 +57,7 @@ def snapshot():
 def boot(page, data, large=False):
     html = (ROOT / "index.html").read_text(encoding="utf-8")
     html = re.sub(r'<link[^>]+href="\./dashboard\.css[^"]*"[^>]*>', "", html)
-    html = re.sub(r'<script src="\./(?:decision|dashboard)\.js[^"]*"[^>]*></script>', "", html)
+    html = re.sub(r'<script(?: type="module")? src="\./(?:decision|dashboard)\.js[^"]*"[^>]*></script>', "", html)
     page.route("**/*", lambda route: route.abort())
     page.set_content(html, wait_until="domcontentloaded")
     page.add_style_tag(content=(ROOT / "dashboard.css").read_text(encoding="utf-8"))
@@ -69,7 +69,9 @@ def boot(page, data, large=False):
         window.fetch = async () => ({ok:true, json:async()=>data});
     }""", data)
     page.add_script_tag(content=(ROOT / "decision.js").read_text(encoding="utf-8"))
-    page.add_script_tag(content=(ROOT / "dashboard.js").read_text(encoding="utf-8"))
+    model = (ROOT / "modules/observations.mjs").read_text(encoding="utf-8").replace("export ", "")
+    dashboard = re.sub(r"^import[^\n]*\n", "", (ROOT / "dashboard.js").read_text(encoding="utf-8"), count=1)
+    page.add_script_tag(content="(()=>{" + model + "\nconst classifyObservation=classify;\n" + dashboard + "\n})();")
     page.wait_for_function("document.querySelectorAll('#crossingRows .crossing-row').length === 3")
     page.wait_for_function("!document.querySelector('#summary').textContent.includes('Checking')")
 

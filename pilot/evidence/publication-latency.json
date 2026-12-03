@@ -1,0 +1,27 @@
+[
+  {
+    "run": "47002133821",
+    "assembly_to_public_verification_seconds": 30.378982,
+    "new_dated_records": 1
+  },
+  {
+    "run": "47004889975",
+    "assembly_to_public_verification_seconds": 28.257131,
+    "new_dated_records": 9
+  },
+  {
+    "run": "47007591548",
+    "assembly_to_public_verification_seconds": 37.752027,
+    "new_dated_records": 0
+  },
+  {
+    "run": "47010410855",
+    "assembly_to_public_verification_seconds": 34.073776,
+    "new_dated_records": 5
+  },
+  {
+    "run": "47013192099",
+    "assembly_to_public_verification_seconds": 27.083189,
+    "new_dated_records": 1
+  }
+]

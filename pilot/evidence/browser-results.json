@@ -1,0 +1,37 @@
+{
+  "environment": "Chromium inline fixture; navigation blocked by managed policy; no origin persistence, module transport or remote playback tested",
+  "results": [
+    {
+      "width": 320,
+      "status": "pass",
+      "checks": "defaults, six cells, closure time, coverage, sorting, modal, focus, theme, 200% horizontal overflow"
+    },
+    {
+      "width": 360,
+      "status": "pass",
+      "checks": "defaults, six cells, closure time, coverage, sorting, modal, focus, theme, 200% horizontal overflow"
+    },
+    {
+      "width": 390,
+      "status": "pass",
+      "checks": "defaults, six cells, closure time, coverage, sorting, modal, focus, theme, 200% horizontal overflow"
+    },
+    {
+      "width": 430,
+      "status": "pass",
+      "checks": "defaults, six cells, closure time, coverage, sorting, modal, focus, theme, 200% horizontal overflow"
+    },
+    {
+      "width": 1024,
+      "status": "pass",
+      "checks": "defaults, six cells, closure time, coverage, sorting, modal, focus, theme, 200% horizontal overflow"
+    },
+    {
+      "classic": "pass",
+      "checks": "existing camera control; no query navigation or playback"
+    },
+    {
+      "invalid_snapshot": "pass"
+    }
+  ]
+}

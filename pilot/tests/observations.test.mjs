@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {classify,availability,validSnapshot} from '../../modules/observations.mjs';
+const D=createRequire(import.meta.url)('../../decision.js');
+const now=Date.parse('2026-12-02T18:00:00Z'),iso=m=>new Date(now-m*60000).toISOString();
+const raw={status:'reported',minutes:0,observation_at:iso(0),lanes_open:2};
+const data={schema:'nexus-live-v2',generated_at:iso(0),sources:{cbp:{status:'ok',retrieved_at:iso(0)},cbsa:{status:'ok',retrieved_at:iso(0)}},directions:{us:{tunnel:{nexus:{...raw},standard:{...raw}}},ca:{tunnel:{standard:{...raw}}}},supplemental:{}};
+const get=(d=data)=>classify(d,'tunnel','us','passenger','nexus',D,now);
+assert.equal(get().minutes,0);assert.equal(get().kind,'current');
+assert.deepEqual(availability(data,'passenger','nexus',D,now),{ca:1,us:1});
+assert.equal(classify(data,'tunnel','ca','passenger','nexus',D,now).kind,'unpublished');
+let d=structuredClone(data); d.directions.us.tunnel.nexus.observation_at=iso(20);assert.equal(get(d).kind,'current');d.directions.us.tunnel.nexus.observation_at=iso(21);assert.equal(get(d).kind,'stale');d.directions.us.tunnel.nexus.observation_at=iso(121);assert.equal(get(d).kind,'unavailable');
+d=structuredClone(data);d.sources.cbp={status:'error',retained_previous:true,last_success_at:iso(119),retrieved_at:iso(0)};assert.equal(get(d).kind,'stale');d.sources.cbp.last_success_at=iso(121);assert.equal(get(d).kind,'unavailable');d.sources.cbp.status='ok';assert.equal(get(d).kind,'unavailable');
+d=structuredClone(data);d.directions.us.tunnel.nexus={status:'closed',minutes:null,observation_at:null};assert.equal(get(d).undated,true);d.sources.cbp.retrieved_at=iso(21);assert.equal(get(d).kind,'unavailable');
+d=structuredClone(data);d.directions.us.tunnel.nexus.minutes=null;assert.equal(get(d).kind,'unavailable');d.directions.us.tunnel.nexus.minutes=0;d.directions.us.tunnel.nexus.observation_at=iso(-3);assert.equal(get(d).kind,'unavailable');
+assert.equal(validSnapshot({...data,directions:[]},D,now),false);assert.equal(validSnapshot({...data,generated_at:iso(-3)},D,now),false);
+console.log('Observation contract: 16 assertions passed');

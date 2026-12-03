@@ -2,9 +2,10 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 const D=require('../decision.js');
 const html=fs.readFileSync('index.html','utf8'),css=fs.readFileSync('dashboard.css','utf8'),js=fs.readFileSync('dashboard.js','utf8');
-new vm.Script(js);
+dashboardModule.check(js);
 for(const id of ['crossingRows','caHeading','usHeading','sortToggle','sortMenu','sortStatus','vehicleSelect','laneSelect','themeToggle','settingsDialog','detailDialog','detailCa','detailUs','detailProvenance','detailAlert','diagnosticBody','notices','sourceDetails'])
  assert.ok(html.includes('id="'+id+'"'),'missing dashboard control '+id);
 for(const label of ['To Canada','To USA','Passenger','Commercial','Nexus <span class="brand-tail">- Commuter'])assert.ok(html.includes(label));
@@ -14,14 +15,15 @@ assert.match(css,/\.wait-unit/);
 assert.match(html,/id="pairLegend"/);
 assert.match(html,/id="sortToggle"/);
 assert.ok(html.indexOf('id="sortToggle"')>html.indexOf('id="settingsDialog"'), 'sorting belongs in Settings');
-assert.match(html,/dashboard\.js\?v=m3-stale2/);
-assert.match(html,/dashboard\.css\?v=m3-stale2/);
-assert.match(js,/const IDS=\['ambassador','tunnel','gordie'\]/);
-assert.match(js,/D\.reading\(raw,store\.data,Date\.now\(\)\)/);
+assert.match(html,/dashboard\.js\?v=pilot02/);
+assert.match(html,/dashboard\.css\?v=pilot02/);
+const model=fs.readFileSync('modules/observations.mjs','utf8');
+assert.deepEqual(require('../modules/observations.mjs').IDS,['ambassador','tunnel','gordie']);
+assert.match(js,/classifyObservation\(store.data,id,dir,store.vehicle,lane,D\)/);
 assert.match(js,/good\(x\)!==good\(y\)/);
 assert.match(js,/store\.sort='fixed'/);
-assert.match(js,/raw\.status==='not_applicable'/);
-assert.match(js,/src\?\.status!=='ok'/);
+assert.match(model,/raw\.status==='not_applicable'/);
+assert.match(model,/src\?\.status!=='ok'/);
 assert.match(js,/Number\.isInteger\(v\.raw\?\.lanes_open\)/);
 assert.match(js,/\.showModal\(\)/);
 assert.match(css,/grid-template-columns/);
@@ -50,7 +52,7 @@ const dom={
  querySelectorAll(){return[]}
 };
 const context={window:{NexusDecision:D},document:dom,localStorage:{getItem(){return null}},Date,Math,Number,Intl,console};
-vm.runInNewContext(injected,context,{filename:'dashboard.js'});
+dashboardModule.run(injected,context,{filename:'dashboard.js'});
 const api=context.window.__m1Test;
 const ago=min=>new Date(Date.now()-min*60000).toISOString();
 const sample=(mins,age=3,lanes=2)=>({status:'reported',minutes:mins,observation_at:ago(age),lanes_open:lanes});

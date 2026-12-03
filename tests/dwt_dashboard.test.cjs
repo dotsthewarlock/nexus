@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 const D=require('../decision.js');
 const now=Date.parse('2026-11-20T12:00:00Z');
 const stamp=(m,n=now)=>new Date(n-m*60000).toISOString();
@@ -78,9 +79,9 @@ const html=fs.readFileSync('index.html','utf8');
 const dashboard=fs.readFileSync('dashboard.js','utf8');
 assert.match(html,/id="detailDwt"/);
 assert.match(html,/id="detailDwtReport"/);
-assert.match(html,/decision\.js\?v=rc149-dwt1/);
-assert.match(html,/dashboard\.js\?v=m3-stale2/);
-new vm.Script(dashboard);
+assert.match(html,/decision\.js\?v=pilot02/);
+assert.match(html,/dashboard\.js\?v=pilot02/);
+dashboardModule.check(dashboard);
 const instrumented=dashboard.replace(/\ninit\(\);\n\}\)\(\);\s*$/,
  "\nwindow.__dwtTest={store,cell,renderDetail,classify};\n})();");
 assert.notEqual(instrumented,dashboard);
@@ -94,7 +95,7 @@ const element=id=>{
 };
 const ctx={window:{NexusDecision:D},document:{getElementById:element},
  localStorage:{getItem(){return null}},Date,Math,Number,Intl,console};
-vm.runInNewContext(instrumented,ctx,{filename:'dashboard.js'});
+dashboardModule.run(instrumented,ctx,{filename:'dashboard.js'});
 const ui=ctx.window.__dwtTest;
 const nowUI=Date.now(),liveStamp=min=>stamp(min,nowUI);
 s=fresh();s.generated_at=liveStamp(1);s.sources.dwt.retrieved_at=liveStamp(1);
@@ -107,7 +108,7 @@ assert.match(element('detailDwtReport').textContent,/DWT reports 2 NEXUS lanes o
 assert.match(element('detailDwtReport').textContent,/operator-reported/);
 assert.match(element('detailDwtReport').textContent,/DWT observed:/);
 assert.match(element('detailDwtReport').textContent,/DWT retrieved:/);
-assert.match(element('detailDwtReport').textContent,/Nexus snapshot published:/);
+assert.match(element('detailDwtReport').textContent,/Nexus snapshot assembled:/);
 assert.equal(ui.classify('tunnel','ca').text,'--','DWT must not become a Canada NEXUS wait');
 assert.match(ui.cell('tunnel','ca'),/2 lanes · DWT/,'fresh operator count shown on primary dashboard');
 assert.match(ui.cell('tunnel','ca'),/DWT reports 2 NEXUS lanes open/,'accessible count and attribution');

@@ -22,12 +22,16 @@
   const ago=n=>!Number.isFinite(n)?'time unknown':n<2?'just now':n<60?Math.floor(n)+'m ago':Math.floor(n/60)+'h '+Math.floor(n%60)+'m ago';
   let direction='us',data=null,loadError='',lastFetch='',busy=false,lastTry=0,camera=null;
   try{direction=localStorage.getItem('nexus-board-direction')==='ca'?'ca':'us'}catch{}
+  const requested=new URLSearchParams(typeof location==='undefined'?'':location.search);
+  const requestedDirection=requested.get('direction'),requestedCrossing=requested.get('crossing');
+  if(['ca','us'].includes(requestedDirection))direction=requestedDirection;
+  let contextPending=['ambassador','tunnel','gordie'].includes(requestedCrossing);
   function source(){return data?.sources?.[direction==='us'?'cbp':'cbsa'];}
   function sourceAge(){return D.age(source()?.retrieved_at,Date.now())}
   function snapshotAge(){return D.age(data?.generated_at,Date.now())}
   // Use the agency observation time to decide whether a wait may appear as current.
   // Retrieval or publication time cannot refresh an old agency observation.
-  const CURRENT_LIMIT_MINUTES=20;
+  const CURRENT_LIMIT_MINUTES=D.READING_AGING_AGE;
   // Beta reporting-delay heuristic, NOT an agency publication SLA.
   // Do not warn on normal hourly reporting or on a source Nexus has not checked recently.
   const REPORT_LATE_MINUTES={cbp:120,cbsa:120};
@@ -63,7 +67,7 @@
   function freshness(raw){
     if(!data)return {kind:'unavailable',age:Infinity};
     const r=D.reading(raw,data,Date.now());
-    if(source()?.status!=='ok')return {kind:'unavailable',age:D.age(raw?.observation_at)};
+    if(!D.sourceEvidence(source(),data).verified)return {kind:'unavailable',age:D.age(raw?.observation_at)};
     if(sourceAge()>=CURRENT_LIMIT_MINUTES||snapshotAge()>=CURRENT_LIMIT_MINUTES)
       return {kind:'stale',age:r.age};
     return r;
@@ -89,7 +93,7 @@
     const operator=data?.supplemental?.dwt?.ca;
     const src=data?.sources?.dwt;
     const count=operator?.lane_counts?.nexus;
-    if(!Number.isInteger(count)||count<0||src?.status!=='ok')return null;
+    if(!Number.isInteger(count)||count<0||count>20||!D.sourceEvidence(src,data,now).fresh)return null;
     if(D.age(operator?.observation_at,now)>=CURRENT_LIMIT_MINUTES||
         D.age(src?.retrieved_at,now)>=CURRENT_LIMIT_MINUTES||
         snapshotAge()>=CURRENT_LIMIT_MINUTES)return null;
@@ -134,8 +138,8 @@
       lanes:missingLanes,historical:false,kind:'unavailable',status:'No official reading'};
     const now=Date.now(),s=source(),obsAge=D.age(raw.observation_at,now);
     const checkAge=D.age(lastOfficialCheck(s),now),snapAge=snapshotAge(),r=freshness(raw);
-    const verified=s?.status==='ok';
-    const retained=s?.status==='error'&&s?.retained_previous===true;
+    const evidence=D.sourceEvidence(s,data,now);
+    const {verified,retained}=evidence;
     const dated=Number.isFinite(obsAge);
     const withinHistory=(verified||retained)&&dated&&
       obsAge<D.READING_EXPIRE_AGE&&checkAge<D.READING_EXPIRE_AGE&&snapAge<D.READING_EXPIRE_AGE;
@@ -252,6 +256,7 @@
     }).join('');
     $('crossingRows').querySelectorAll('button[data-camera]:not(:disabled)')
       .forEach(b=>b.addEventListener('click',()=>openCamera(b.dataset.camera)));
+    if(contextPending){const button=$('crossingRows').querySelector('button[data-camera="'+requestedCrossing+'"]:not(:disabled)');if(button){contextPending=false;button.focus({preventScroll:true});button.scrollIntoView({block:'nearest'});}}
     $('freshnessNote').textContent='“Checked” is the last successful official data retrieval, not the age of the agency observation. '+
       'Canada-bound NEXUS cells show CBSA published hours, not live NEXUS waits or confirmed open lanes. '+
       'Ambassador scheduled lane counts and Tunnel operator-listed counts are distinct from live operation. '+
@@ -364,11 +369,9 @@
       }
       note+=' Schedule does not confirm live lane availability.';
       if(camera.id==='tunnel'){
-        const op=data?.supplemental?.dwt?.ca, count=op?.lane_counts?.nexus;
+        const op=data?.supplemental?.dwt?.ca, count=operatorNexusLaneCount(camera.id,Date.now());
         const opAge=D.age(op?.observation_at);
-        if(Number.isInteger(count)&&Number.isFinite(opAge)&&
-          opAge<CURRENT_LIMIT_MINUTES&&data?.sources?.dwt?.status==='ok'&&
-          D.age(data.sources.dwt.retrieved_at)<CURRENT_LIMIT_MINUTES){
+        if(count!==null){
           note+=' Tunnel operator lists '+count+' NEXUS '+(count===1?'lane':'lanes')+
             ' ('+ago(opAge)+'; not confirmation of open lanes).';
         }

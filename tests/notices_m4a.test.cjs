@@ -2,16 +2,17 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
+const dashboardModule=require('./dashboard-module.cjs');
 const D=require('../decision.js');
 const html=fs.readFileSync('index.html','utf8');
 const css=fs.readFileSync('dashboard.css','utf8');
 const source=fs.readFileSync('dashboard.js','utf8');
-new vm.Script(source);
+dashboardModule.check(source);
 for(const id of ['notices','noticeOpen','noticeText','noticesMore','noticesList','detailSchedule'])
  assert.ok(html.includes('id="'+id+'"'),'Missing M4a UI id '+id);
 assert.match(html,/noticesMore"[^>]*aria-expanded="false"[^>]*aria-controls="noticesList"/);
-assert.match(html,/dashboard\.js\?v=m3-stale2/);
-assert.match(html,/dashboard\.css\?v=m3-stale2/);
+assert.match(html,/dashboard\.js\?v=pilot02/);
+assert.match(html,/dashboard\.css\?v=pilot02/);
 assert.match(css,/\.notice-list-button/);
 assert.match(css,/\.notice-more/);
 // The new code must not create an unapproved automatic two-hour NEXUS alert.
@@ -32,7 +33,7 @@ const node=id=>{
 };
 const dom={getElementById:node};
 const ctx={window:{NexusDecision:D},document:dom,localStorage:{getItem(){return null}},Date,Number,Math,Intl,console};
-vm.runInNewContext(injected,ctx,{filename:'dashboard.js'});
+dashboardModule.run(injected,ctx,{filename:'dashboard.js'});
 const qa=ctx.window.__m4qa;
 const stamp=min=>new Date(Date.now()-min*60000).toISOString();
 const report=(mins=0)=>({status:'reported',minutes:mins,observation_at:stamp(2)});

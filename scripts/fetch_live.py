@@ -19,11 +19,19 @@ import sys
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 try:
-    from scripts import ontario_511, source_policy, observation_history
+    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot
+    from scripts.adapter_common import canonical, port_id, parse_datetime
+    from scripts.cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
+    from scripts.cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
 except ModuleNotFoundError:
     import ontario_511
     import source_policy
     import observation_history
+    import observation_contract
+    import validate_snapshot
+    from adapter_common import canonical, port_id, parse_datetime
+    from cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
+    from cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
 
 UTC = timezone.utc
 EASTERN = ZoneInfo('America/Toronto')
@@ -61,300 +69,8 @@ def get_text(url):
         return blob.decode('utf-8-sig', 'replace')
 
 
-def canonical(s):
-    return re.sub(r'[^a-z0-9]+', ' ', str(s).casefold()).strip()
-
-
-def port_id(name):
-    slug = canonical(name)
-    for key, aliases in CROSSING_NAMES.items():
-        if any(alias in slug for alias in aliases):
-            return key
-    return None
-
-
-def parse_datetime(raw):
-    """CBSA timestamps: YYYY-MM-DD HH:mm EST/EDT (and other zones)."""
-    raw = re.sub(r'\s+', ' ', str(raw).strip())
-    match = re.search(r'(20\d\d[-/]\d{1,2}[-/]\d{1,2})\s+(\d{1,2}:\d{2})(?::\d{2})?\s*([A-Za-z]{2,4})?', raw)
-    if not match:
-        return None
-    stamp, clock, zone = match.groups()
-    try:
-        parsed = datetime.strptime(stamp.replace('/', '-') + ' ' + clock, '%Y-%m-%d %H:%M')
-    except ValueError:
-        return None
-    # Use the published timezone abbreviation, not a UTC-offset inferred from today's DST.
-    hours = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'MST': -7, 'MDT': -6, 'PST': -8, 'PDT': -7, 'AST': -4, 'ADT': -3}
-    if zone and zone.upper() in hours:
-        return parsed.replace(tzinfo=timezone(timedelta(hours=hours[zone.upper()])))
-    if not zone:
-        return parsed.replace(tzinfo=EASTERN)
-    return None
-
-
-def parse_cbp_observation(record, lane):
-    raw = str(lane.get('update_time', '')).strip()
-    if not raw or not record.get('date'):
-        return None
-    matched = re.search(r'At\s+(Noon|Midnight|\d{1,2}(?::\d{2})?\s*[ap]m)\s*(E[DS]T)?', raw, re.IGNORECASE)
-    if not matched:
-        return None
-    clock, abbr = matched.groups()
-    clock = clock.lower().replace(' ', '')
-    if clock == 'noon':
-        hh, mm = 12, 0
-    elif clock == 'midnight':
-        hh, mm = 0, 0
-    else:
-        tm = re.fullmatch(r'(\d{1,2})(?::(\d{2}))?(am|pm)', clock)
-        if not tm:
-            return None
-        hh, mm = int(tm.group(1)) % 12 + (12 if tm.group(3) == 'pm' else 0), int(tm.group(2) or 0)
-    try:
-        month, day, year = (int(s) for s in record['date'].split('/'))
-        zone = timezone(timedelta(hours=-4 if abbr and abbr.upper() == 'EDT' else -5)) if abbr else EASTERN
-        dt = datetime(year, month, day, hh, mm, tzinfo=zone)
-        # Port record's date may be current day even when last lane update is yesterday.
-        timeparts = str(record.get('time', '')).split(':')
-        if len(timeparts) >= 2:
-            port_dt = datetime(year, month, day, int(timeparts[0]), int(timeparts[1]), tzinfo=zone)
-            if dt > port_dt + timedelta(minutes=10):
-                dt -= timedelta(days=1)
-        return iso(dt)
-    except (ValueError, TypeError):
-        return None
-
-
-def normalize_lane(lane, port):
-    lane = lane or {}
-    raw_status = str(lane.get('operational_status', '')).strip()
-    lc_status = raw_status.lower()
-    update = parse_cbp_observation(port, lane)
-    try:
-        minutes = int(lane['delay_minutes']) if str(lane.get('delay_minutes', '')).strip() else None
-        if minutes is not None and not 0 <= minutes <= 720:
-            minutes = None
-    except (ValueError, TypeError, KeyError):
-        minutes = None
-    try:
-        lanes = int(lane['lanes_open']) if str(lane.get('lanes_open', '')).strip() else None
-    except (ValueError, TypeError, KeyError):
-        lanes = None
-    if 'closed' in lc_status:
-        status, minutes = 'closed', None
-    elif lc_status in ('n/a', 'not applicable'):
-        status, minutes = 'not_applicable', None
-    elif 'pending' in lc_status or not lc_status:
-        status, minutes = 'unavailable', None
-    elif minutes is not None:
-        status = 'reported'
-    else:
-        status = 'unavailable'
-    return {'minutes': minutes, 'status': status, 'observation_at': update, 'lanes_open': lanes,
-            'reported_status': raw_status or None}
-
-
-def optional_integer(value):
-    try:
-        result = int(value)
-        return result if result >= 0 else None
-    except (TypeError, ValueError):
-        return None
-
-
-def normalize_cbp(text):
-    feed = json.loads(text)
-    if not isinstance(feed, list):
-        raise ValueError('CBP payload is not an array')
-    out = {}
-    for port in feed:
-        key = port_id(port.get('crossing_name', ''))
-        if key not in CROSSING_NAMES or canonical(port.get('port_name', '')) != 'detroit':
-            continue
-        passenger = port.get('passenger_vehicle_lanes') or {}
-        commercial = port.get('commercial_vehicle_lanes') or {}
-        pedestrians = port.get('pedestrian_lanes') or {}
-        out[key] = {
-            'source': 'CBP',
-            'standard': normalize_lane(passenger.get('standard_lanes'), port),
-            'nexus': normalize_lane(passenger.get('NEXUS_SENTRI_lanes'), port),
-            'ready': normalize_lane(passenger.get('ready_lanes'), port),
-            'commercial': normalize_lane(commercial.get('standard_lanes'), port),
-            'fast': normalize_lane(commercial.get('FAST_lanes'), port),
-            'pedestrian': normalize_lane(pedestrians.get('standard_lanes'), port),
-            'passenger_max_lanes': optional_integer(passenger.get('maximum_lanes')),
-            'commercial_max_lanes': optional_integer(commercial.get('maximum_lanes')),
-            'published_port_hours': str(port.get('hours', '')).strip()[:100] or None,
-            'port_status': str(port.get('port_status', '')).strip() or None,
-            'notice': str(port.get('construction_notice', '')).strip()[:450] or None,
-        }
-    if not out:
-        raise ValueError('CBP feed contains no matching Detroit crossings')
-    return out
-
-
-def parse_wait(raw):
-    raw = re.sub(r'\s+', ' ', str(raw)).strip().lower()
-    if raw in ('no delay', 'no delays'):
-        return {'status': 'reported', 'minutes': 0}
-    if raw in ('closed', 'temporarily closed', 'lanes closed'):
-        return {'status': 'closed', 'minutes': None}
-    if raw in ('n/a', '--', '-', '', 'not applicable', 'update pending', 'unavailable'):
-        return {'status': 'unavailable', 'minutes': None}
-    if not re.fullmatch(r'(?:\d+\s*hours?\s*)?(?:\d+\s*minutes?|\d+\s*min)?', raw) or not re.search(r'\d', raw):
-        return {'status': 'unavailable', 'minutes': None}
-    hour = re.search(r'(\d+)\s*hours?', raw)
-    minute = re.search(r'(\d+)\s*(?:minutes?|min)', raw)
-    mins = int(hour.group(1)) * 60 if hour else 0
-    mins += int(minute.group(1)) if minute else 0
-    return {'status': 'reported', 'minutes': mins} if mins <= 720 else {'status': 'unavailable', 'minutes': None}
-
-
-class RowParser(HTMLParser):
-    """Capture cell text in table rows, regardless of incidental nested markup."""
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.rows = []
-        self.row = None
-        self.cell = None
-        self.cell_depth = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag == 'tr':
-            self.row = []
-        elif tag in ('td', 'th') and self.row is not None:
-            self.cell = []
-            self.cell_depth = 1
-        elif self.cell is not None:
-            self.cell_depth += 1
-
-    def handle_endtag(self, tag):
-        if tag in ('td', 'th') and self.cell is not None:
-            self.row.append(' '.join(''.join(self.cell).split()))
-            self.cell = None
-            self.cell_depth = 0
-        elif tag == 'tr' and self.row is not None:
-            self.rows.append(self.row)
-            self.row = None
-        elif self.cell is not None and self.cell_depth > 1:
-            self.cell_depth -= 1
-
-    def handle_data(self, data):
-        if self.cell is not None:
-            self.cell.append(data + ' ')
-
-
-def normalize_cbsa_table_rows(rows):
-    out = {}
-    for row in rows:
-        if len(row) < 4:
-            continue
-        key = port_id(row[0])
-        if not key:
-            continue
-        # Explicit 4-column table: crossing, commercial, travellers, updated.
-        # Some editions put a location in a separate cell, thus use last 3 cells.
-        commercial, traveller, stamp = row[-3], row[-2], row[-1]
-        obs = parse_datetime(stamp)
-        if obs is None:
-            continue  # Reject ambiguous rows; never substitute retrieval time.
-        reading = parse_wait(traveller)
-        trucks = parse_wait(commercial)
-        out[key] = {'source': 'CBSA', 'standard': {**reading, 'observation_at': iso(obs), 'lanes_open': None},
-                    'commercial': {**trucks, 'observation_at': iso(obs), 'lanes_open': None},
-                    'nexus': None, 'port_status': None, 'notice': None}
-    if not out:
-        raise ValueError('CBSA table has no matching dated Windsor crossings')
-    return out
-
-
-def normalize_cbsa_html(text):
-    p = RowParser()
-    p.feed(text)
-    return normalize_cbsa_table_rows(p.rows)
-
-
-def normalize_cbsa_csv(text):
-    lines = list(csv.reader(io.StringIO(text)))
-    # Feed editions can have an extra location column. Only accept rows with
-    # an identified crossing, a valid published timestamp and a recognized wait.
-    return normalize_cbsa_table_rows(lines)
-
-
-def normalize_cbsa_nexus_hours(text):
-    """Official CBSA offices directory: published *Canada-bound* NEXUS hours.
-
-    Raw labels are preserved to avoid assigning unsupported holiday semantics.
-    Published schedules never establish current physical lane availability.
-    """
-    payload = json.loads(text)
-    offices = payload.get('offices') if isinstance(payload, dict) else None
-    if not isinstance(offices, list):
-        raise ValueError('CBSA office directory missing offices')
-    result = {}
-    for office in offices:
-        if not isinstance(office, dict):
-            continue
-        key = port_id(office.get('name', ''))
-        if not key:
-            continue
-        groups = []
-        for group in office.get('hours', []):
-            if not isinstance(group, dict) or 'nexus' not in str(group.get('labelEn', '')).lower():
-                continue
-            rows = []
-            for row in group.get('officeHours', []):
-                if not isinstance(row, dict):
-                    continue
-                rows.append({
-                    'label': str(row.get('labelEn', '')).strip()[:120],
-                    'start': str(row.get('start', '')).strip()[:10] or None,
-                    'end': str(row.get('end', '')).strip()[:10] or None,
-                    'custom': str(row.get('customEn', '')).strip()[:80] or None,
-                })
-            if rows:
-                groups.append({'label': str(group.get('labelEn', ''))[:120], 'rows': rows})
-        if groups:
-            result[key] = {'source': 'CBSA', 'groups': groups}
-    if not result:
-        raise ValueError('No relevant NEXUS hours in CBSA office directory')
-    return result
-
-
 def normalize_dwt(text):
-    """Preserve the operator's lane counts, NOT a claim that lanes are open.
-
-    Source: public traffic conditions endpoint captured from www.dwtunnel.com.
-    No separate NEXUS inspection wait is supplied.
-    """
-    payload = json.loads(text)
-    if not isinstance(payload, list):
-        raise ValueError('DWT payload is not an array')
-    result = {}
-    direction_names = {'detroit to windsor': 'ca', 'windsor to detroit': 'us'}
-    for entry in payload:
-        if not isinstance(entry, dict):
-            continue
-        direction = direction_names.get(canonical(entry.get('Direction')))
-        if not direction:
-            continue
-        raw_date = str(entry.get('DetailsDate', '')).strip()
-        try:
-            observed = datetime.strptime(raw_date, '%m/%d/%Y %I:%M:%S %p').replace(tzinfo=EASTERN)
-            stamp = iso(observed)
-        except ValueError:
-            stamp = None
-        counts = {}
-        for name, field in [('car', 'CarLaneCount'), ('nexus', 'NexusLaneCount'), ('truck', 'TruckLaneCount')]:
-            counts[name] = optional_integer(entry.get(field))
-        result[direction] = {
-            'source': 'DWT', 'observation_at': stamp, 'lane_counts': counts,
-            'travel_time_category': str(entry.get('DetailsTravelTime', '')).strip()[:50] or None,
-        }
-    if not result:
-        raise ValueError('No DWT directional records')
-    return result
+    return observation_contract.normalize_dwt(json.loads(text))
 
 
 def normalize_ontario_events(text, observed_at=None):
@@ -437,6 +153,10 @@ def validated_previous(payload):
             return None
     except (TypeError, ValueError, KeyError, AttributeError):
         return None
+    try:
+        validate_snapshot.validate(payload)
+    except (ValueError,TypeError,KeyError,AttributeError):
+        return None
     return payload
 
 
@@ -516,7 +236,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                                         'coverage': len(cbp)}
         except Exception as exc:
             result['sources']['cbp'] = {'status': 'error', 'retrieved_at': now_utc(), 'url': CBP_URL,
-                                        'error': f'{type(exc).__name__}: {str(exc)[:160]}'}
+                                        'error': type(exc).__name__}
 
     # Prefer official CSV; retry using the CBSA official HTML table if it
     # fails or changes format. This fallback is not a third-party proxy.
@@ -541,20 +261,17 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                                              'coverage': len(data)}
                 break
             except Exception as exc:
-                issues.append(f'{mode}: {type(exc).__name__}: {str(exc)[:100]}')
+                issues.append(f'{mode}: {type(exc).__name__}')
         if 'cbsa' not in result['sources']:
             result['sources']['cbsa'] = {'status': 'error', 'retrieved_at': now_utc(),
                                         'url': CBSA_CSV_URL, 'error': '; '.join(issues)[:300]}
     # NEXUS posted hours are schedules, not live conditions. Use the prior
     # verified version for up to a day; do not re-fetch every 10-minute cycle.
     fixture_mode = cbp_text is not None or cbsa_text is not None
-    cached_hours=successful_before(previous,'cbsa_hours',1440) if not fixture_mode else None
-    prev_hours=previous['supplemental'].get('cbsa_nexus_hours') if cached_hours else None
-    if cbsa_hours_text is None and isinstance(prev_hours,dict) and prev_hours:
-        result['supplemental']['cbsa_nexus_hours']=prev_hours
-        result['sources']['cbsa_hours']={'status':'ok','retrieved_at':cached_hours,
-            'last_success_at':cached_hours,'url':CBSA_HOURS_URL,
-            'coverage':len(prev_hours),'cache_reused':True}
+    cached_hours=observation_contract.reusable_hours(previous, datetime.now(UTC)) if previous and not fixture_mode else None
+    if cbsa_hours_text is None and cached_hours:
+        result['supplemental']['cbsa_nexus_hours']=cached_hours['records']
+        result['sources']['cbsa_hours']={**cached_hours['source'], 'url':CBSA_HOURS_URL, 'coverage':len(cached_hours['records'])}
     else:
         try:
             if cbsa_hours_text is not None or not fixture_mode:
@@ -567,7 +284,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                 result['sources']['cbsa_hours'] = {'status': 'not_collected', 'url': CBSA_HOURS_URL}
         except Exception as exc:
             result['sources']['cbsa_hours'] = {'status': 'error', 'retrieved_at': now_utc(),
-                'url': CBSA_HOURS_URL, 'error': f'{type(exc).__name__}: {str(exc)[:160]}'}
+                'url': CBSA_HOURS_URL, 'error': type(exc).__name__}
     # DWT is a supplemental operator feed, not a replacement for inspection waits.
     # Tests with explicit CBP/CBSA fixture inputs never make external requests.
     fixture_mode = cbp_text is not None or cbsa_text is not None
@@ -584,7 +301,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                 result['sources']['dwt'] = {'status': 'not_collected', 'url': DWT_URL}
         except Exception as exc:
             result['sources']['dwt'] = {'status': 'error', 'retrieved_at': now_utc(), 'url': DWT_URL,
-                                        'error': f'{type(exc).__name__}: {str(exc)[:160]}'}
+                                        'error': type(exc).__name__}
     # The key only exists in this server-side GitHub Actions process.
     key = os.getenv('ONTARIO_511_API_KEY', '').strip()
     fixture_inputs = {'ontario511': ontario_events_text}
@@ -621,7 +338,10 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                 'attribution': ontario_511.ATTRIBUTION, 'error': type(exc).__name__,
             }
     retain_on_failure(result, previous)
+    result['generated_at']=now_utc()
     observation_history.record_primary_observations(result, previous)
+    prior_dwt=(previous or {}).get('collection',{}).get('dwt_observation_tracker',{})
+    result['collection']['dwt_observation_tracker']=observation_contract.track_dwt(result, prior_dwt)
     return result
 
 
