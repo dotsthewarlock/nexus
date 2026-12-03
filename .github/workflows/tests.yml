@@ -48,6 +48,16 @@ jobs:
           fi
       - name: Primary mobile browser QA at 320/360/390/430 and 200% text
         run: python tests/dashboard_mobile_qa.py
+      - name: Native browser-origin acceptance and provider probe
+        timeout-minutes: 5
+        run: python pilot/tests/origin_acceptance.py
+      - name: Candidate live collector connectivity (no private credentials)
+        timeout-minutes: 5
+        run: |
+          python scripts/fetch_live.py --output /tmp/nexus-release-probe.json
+          python scripts/validate_snapshot.py /tmp/nexus-release-probe.json
+          python scripts/report_health.py /tmp/nexus-release-probe.json
+          python -c "import json; d=json.load(open('/tmp/nexus-release-probe.json')); assert all(d['sources'][k]['status']=='ok' for k in ('cbp','cbsa','dwt')), 'primary/operator source fetch unavailable'; assert all(len(d['directions'][k])==3 for k in ('ca','us')), 'partial primary coverage'"
       - name: Preserve browser QA screenshots for review
         if: always()
         uses: actions/upload-artifact@v4
