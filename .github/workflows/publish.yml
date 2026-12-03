@@ -66,6 +66,14 @@ jobs:
         run: node tests/camera_one_tap_timeout.test.cjs
       - name: Test in-modal Resume candidate policies
         run: node tests/camera_resume_candidates.test.cjs
+      - name: Stage optional public capture history
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/data
+          python scripts/capture_history.py /tmp/nexus-collection-diagnostics.json site/data/capture-history.json
       - name: Stage static website
         run: |
           mkdir -p site/data
@@ -89,12 +97,6 @@ jobs:
           cp camera-one-tap-lab.html site/
           cp data/live.json site/data/live.json
           touch site/.nojekyll
-      - name: Stage optional public capture history
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/capture_history.py /tmp/nexus-collection-diagnostics.json site/data/capture-history.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         id: pages_artifact
