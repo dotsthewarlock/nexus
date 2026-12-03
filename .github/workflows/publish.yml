@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   publish:
+    # This exact release push must not initiate extra collection. Ordinary runs unchanged.
+    if: ${{ !(github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -87,6 +89,12 @@ jobs:
           cp camera-one-tap-lab.html site/
           cp data/live.json site/data/live.json
           touch site/.nojekyll
+      - name: Stage optional public capture history
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/capture_history.py /tmp/nexus-collection-diagnostics.json site/data/capture-history.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         id: pages_artifact
@@ -128,6 +136,13 @@ jobs:
         # Informational during M2 evaluation: transient CDN propagation must not
         # falsely classify the collector or the deployment as failed.
         run: python scripts/verify_publication.py --snapshot-file site/data/live.json --site-file site/index.html --asset-root site --run-id "${{ github.run_id }}" --diagnostics /tmp/nexus-publication-diagnostics.json
+      - name: Verify optional public capture history
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          if test -f site/data/capture-history.json; then
+            python scripts/capture_history.py verify site/data/capture-history.json
+          fi
       - name: Archive sanitized collection diagnostics (best effort)
         if: always()
         continue-on-error: true
