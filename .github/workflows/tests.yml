@@ -67,16 +67,16 @@ jobs:
       - name: M3 rebuilt presentation actual-origin, accessibility and baseline provider acceptance
         timeout-minutes: 7
         env:
-          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ github.event_name == 'pull_request' && github.head_ref == 'prototype/nexus-d13-v031' && '1' || '0' }}
+          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ ((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'release/nexus-camera-2x')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Nexus camera-only maintenance: default Ambassador zoom 2x')) && '1' || '0' }}
         run: python pilot/tests/m3_acceptance.py
       - name: Diagnostics actual-origin acceptance (synthetic only)
         timeout-minutes: 3
         run: python tests/diagnostics_origin_qa.py
       - name: D1-D3 unchanged upstream evidence reuse
-        if: github.event_name == 'pull_request' && github.head_ref == 'prototype/nexus-d13-v031'
-        run: echo 'Unchanged live provider and collector connectivity evidence from run 47034225889; no new upstream polling authorized for D1-D3.'
+        if: (github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'release/nexus-camera-2x')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Nexus camera-only maintenance: default Ambassador zoom 2x')
+        run: echo 'Unchanged live provider and collector connectivity evidence from run 47034225889; no new upstream polling authorized for D1-D3 or this exact camera-only release.'
       - name: Candidate live collector connectivity (no private credentials)
-        if: github.event_name != 'pull_request' || github.head_ref != 'prototype/nexus-d13-v031'
+        if: ${{ !((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'release/nexus-camera-2x')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Nexus camera-only maintenance: default Ambassador zoom 2x')) }}
         timeout-minutes: 5
         run: |
           python scripts/fetch_live.py --output /tmp/nexus-release-probe.json

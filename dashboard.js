@@ -1,6 +1,6 @@
 import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
 import { createPresentation } from './modules/presentation.mjs?v=031a1';
-import { createCamera } from './modules/media.mjs?v=031a1';
+import { createCamera } from './modules/media.mjs?v=031a1&zoom=2';
 import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1';
 (function(){
 'use strict';

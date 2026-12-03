@@ -139,11 +139,21 @@ def main():
        count=len(external);page.locator('#cameraViewer').click();expect(page.locator('#cameraDialog')).to_be_visible();expect(page.locator('#cameraSubtitle')).to_contain_text('Into Canada' if direction=='ca' else 'Into USA')
        src=page.locator('#cameraFrame').get_attribute('src');assert src and src.startswith('https://')
        if crossing=='ambassador':
-        assert src.endswith('cam1.html' if direction=='ca' else 'cam2.html');page.locator('[data-scale="2"]').click();before=page.locator('#cameraFrame').evaluate('el=>el.style.transform');page.locator('[data-pan="left"]').click();assert page.locator('#cameraFrame').evaluate('el=>el.style.transform')!=before
+        assert src.endswith('cam1.html' if direction=='ca' else 'cam2.html')
+        frame=page.locator('#cameraFrame');zoom=page.locator('#cameraZoomSurface')
+        expect(page.locator('[data-scale="2"]')).to_have_attribute('aria-pressed','true')
+        page.wait_for_function("""()=>{const f=document.querySelector('#cameraFrame'),s=document.querySelector('#cameraStage'),m=new DOMMatrix(getComputedStyle(f).transform);return m.a===2&&Math.abs(m.e-Math.max(0,(2*f.offsetWidth-s.clientWidth)/2)*.20)<1&&Math.abs(m.f-Math.max(0,(2*f.offsetHeight-s.clientHeight)/2)*.50)<1}""")
+        before=frame.evaluate('el=>el.style.transform')
+        page.locator('[data-pan="left"]').click();assert frame.evaluate('el=>el.style.transform')!=before
+        page.locator('[data-scale="4"]').click();expect(page.locator('[data-scale="4"]')).to_have_attribute('aria-pressed','true')
+        page.locator('[data-scale="1"]').click();expect(zoom).to_have_attribute('aria-label','Enter to zoom bridge camera to 2 times')
+        expect(page.locator('#cameraZoomHint')).to_have_text('Tap to zoom 2×')
+        zoom.focus();page.keyboard.press('Enter');expect(page.locator('[data-scale="2"]')).to_have_attribute('aria-pressed','true')
+        page.locator('#cameraRetry').click();expect(page.locator('[data-scale="2"]')).to_have_attribute('aria-pressed','true')
        elif direction=='ca':page.locator('[data-view="1"]').click();assert page.locator('#cameraFrame').get_attribute('src').endswith('5408b5c3-f8d1-f34b-a18a-9943047905b6')
        page.locator('#closeCamera').click();back(page,'detail');expect(page.locator('#cameraDialog')).not_to_be_visible();assert page.locator('#cameraFrame').get_attribute('src') is None;expect(page.locator('#cameraViewer')).to_be_focused()
       page.locator('#detailClose').click();back(page,None);expect(page.locator(f'button[data-crossing="{crossing}"][data-direction="{direction}"]')).to_be_focused()
-    evidence['checks'].append('six contextual media capability cases, teardown, focus, alternate view and non-drag pan')
+    evidence['checks'].append('six contextual media capability cases, both bridge 2x defaults and unchanged normalized framing, manual 4x, Fit/keyboard toggle, reload, teardown, focus, alternate view and non-drag pan')
     choose(page,'tunnel','ca');page.set_viewport_size({'width':1024,'height':844});expect(page.locator('#detailDialog')).to_have_attribute('data-pane','true');expect(page.locator('.comparison')).to_be_visible();assert page.locator('#detailDialog').evaluate('el=>!el.matches(":modal")');page.screenshot(path=str(OUT/'m3-expanded-detail.png'),full_page=True)
     page.set_viewport_size({'width':390,'height':844});expect(page.locator('#detailDialog')).to_have_attribute('data-pane','false');assert page.locator('#detailDialog').evaluate('el=>el.matches(":modal")');page.go_back(wait_until='domcontentloaded');expect(page.locator('#detailDialog')).not_to_be_visible()
     page.locator('#sourceDetails').click();expect(page.locator('#sourceDialog')).to_be_visible();expect(page.locator('#settingsDialog')).not_to_be_visible();page.locator('#sourceClose').click();back(page,None);expect(page.locator('#sourceDetails')).to_be_focused()
