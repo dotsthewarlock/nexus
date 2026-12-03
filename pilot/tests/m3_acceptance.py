@@ -30,7 +30,10 @@ def choose(page,crossing,direction):
  expect(page.locator('#detailDialog')).to_be_visible()
 
 def back(page,target):
- page.wait_for_function("surface=>history.state?.nexusSurface===surface",arg=target) if target else page.wait_for_function("!history.state?.nexusSurface")
+ try:
+  page.wait_for_function("surface=>history.state?.nexusSurface===surface",arg=target,timeout=5000) if target else page.wait_for_function("!history.state?.nexusSurface",timeout=5000)
+ except Exception:
+  print('HISTORY FAILURE',page.evaluate('()=>({state:history.state,length:history.length,dialogs:[...document.querySelectorAll("dialog[open]")].map(x=>x.id),url:location.href})'),flush=True);raise
 
 def contrast(page):
  # Actual computed semantic roles, including historical pressed surfaces.
@@ -129,6 +132,7 @@ def main():
     new=ctx.new_page();new.goto(url,wait_until='domcontentloaded');ready(new);expect(new.locator('html')).to_have_attribute('data-theme','dark');expect(new.locator('#sortToggle')).to_contain_text('Lowest Canada wait');new.close();page.bring_to_front()
     for crossing in ('tunnel','ambassador','gordie'):
      for direction in ('ca','us'):
+      print('HANDOFF',crossing,direction,flush=True)
       choose(page,crossing,direction)
       if crossing=='gordie':expect(page.locator('#cameraUnavailable')).to_be_visible();expect(page.locator('#cameraViewer')).to_be_hidden()
       else:

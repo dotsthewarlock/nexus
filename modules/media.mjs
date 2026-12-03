@@ -47,8 +47,14 @@ export function createCamera({document,window,onOpen,onClose}){
     applyBridgeZoom();
   }
   function resetCameraFrame(){
-    const frame=$('cameraFrame');
-    frame.src='about:blank';frame.removeAttribute('src');
+    let frame=$('cameraFrame');
+    // Destroy the child browsing context, including any provider-created history.
+    // Do not navigate an existing iframe to about:blank: that adds joint history.
+    if(frame.hasAttribute('src')){
+      const clean=frame.cloneNode(false);
+      clean.removeAttribute('src');clean.hidden=true;clean.style.transform='';
+      frame.replaceWith(clean);frame=clean;
+    }
     frame.hidden=true;frame.style.transform='';
     bridgeZoom.scale=1;bridgeZoom.x=0;bridgeZoom.y=0;bridgeZoom.pointer=null;
     $('cameraZoomSurface').hidden=true;
