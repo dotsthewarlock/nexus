@@ -14,7 +14,9 @@ function cleanRefresh(r){
  for(const k of ['ca_regular','us_regular','us_nexus','ca_selected','us_selected']){
   const x=r.freshness?.[k];if(x)freshness[k]={current:safeCount(x.current),min_observation_age_seconds:safeAge(x.min_observation_age_seconds),max_observation_age_seconds:safeAge(x.max_observation_age_seconds)};
  }
- return {reason:r.reason,transition:r.transition,duration_ms:bounded(r.duration_ms,600000),received_at:safeStamp(r.received_at),first_seen_at:safeStamp(r.first_seen_at),snapshot:{assembled_at:safeStamp(r.snapshot?.assembled_at),run_id:diagRun(r.snapshot?.run_id)},snapshot_age_seconds:safeAge(r.snapshot_age_seconds),freshness,operator_report_current:typeof r.operator_report_current==='boolean'?r.operator_report_current:null};
+ const vehicle=['passenger','commercial'].includes(r.selection?.vehicle)?r.selection.vehicle:null;
+ const lane=(vehicle==='passenger'?['regular','nexus','ready']:vehicle==='commercial'?['regular','fast']:[]).includes(r.selection?.lane)?r.selection.lane:null;
+ return {reason:r.reason,transition:r.transition,duration_ms:bounded(r.duration_ms,600000),completed_at:safeStamp(r.completed_at),received_at:safeStamp(r.received_at),first_seen_at:safeStamp(r.first_seen_at),selection:{vehicle,lane},snapshot:{assembled_at:safeStamp(r.snapshot?.assembled_at),run_id:diagRun(r.snapshot?.run_id)},snapshot_age_seconds:safeAge(r.snapshot_age_seconds),freshness,operator_report_current:typeof r.operator_report_current==='boolean'?r.operator_report_current:null};
 }
 const DIAG_EVENTS=new Set(['module_ready','refresh_started','refresh_ok','refresh_older_ignored','refresh_timeout','refresh_failed','app_error','unhandled_rejection']);
 const diagStamp=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;

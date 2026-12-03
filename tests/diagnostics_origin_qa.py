@@ -2,6 +2,7 @@
 No upstream requests; staging mirrors the existing publisher.
 """
 import functools
+from datetime import datetime, timedelta
 import http.server
 import json
 import shutil
@@ -31,11 +32,12 @@ def main():
             with sync_playwright() as p:
                 exe=next((shutil.which(x) for x in ('google-chrome','chromium','chromium-browser') if shutil.which(x)),None)
                 browser=p.chromium.launch(executable_path=exe,args=['--no-sandbox']);ctx=browser.new_context(viewport={'width':390,'height':844})
-                outgoing=[];errors=[];requests=[];response={};state={'fail':False}
+                outgoing=[];errors=[];requests=[];response={};state={'fail':False,'fixture':fixture}
                 def route(r):
                     if not r.request.url.startswith(origin):outgoing.append(r.request.url);r.abort();return
                     requests.append(r.request.url)
                     if state['fail'] and '/data/live.json' in r.request.url:r.fulfill(status=503,body='SYNTHETIC_PRIVATE_ERROR')
+                    elif '/data/live.json' in r.request.url:r.fulfill(status=200,content_type='application/json',body=json.dumps(state['fixture']))
                     else:r.continue_()
                 ctx.route('**/*',route);page=ctx.new_page();page.on('pageerror',lambda e:errors.append(type(e).__name__));page.on('response',lambda r:response.update({r.url.split('?')[0]:(r.status,r.headers.get('content-type',''))}))
                 page.add_init_script("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text}}})")
@@ -43,14 +45,22 @@ def main():
                 status,mime=response[origin+'modules/diagnostics.mjs'];assert status==200 and 'javascript' in mime
                 # Disable only the existing automatic refresh to isolate the export's network effects.
                 page.locator('#settingsOpen').click();page.locator('#pauseUpdates').click();page.locator('#settingsClose').click();page.wait_for_function('!history.state?.nexusSurface')
-                state['fail']=True;page.locator('#refresh').click();expect(page.locator('#summary')).to_contain_text('Snapshot fetch failed');expect(page.locator('.wait-cell')).to_have_count(6)
+                page.locator('#refresh').click();expect(page.locator('#refreshState')).to_contain_text('Snapshot check complete')
+                newer=json.loads(json.dumps(fixture));newer['collection']['run_id']='123456790';newer['generated_at']=(datetime.fromisoformat(fixture['generated_at'].replace('Z','+00:00'))+timedelta(seconds=1)).isoformat()
+                state['fixture']=newer;page.locator('#refresh').click();expect(page.locator('#refreshState')).to_contain_text('Snapshot check complete')
+                state['fixture']=fixture;page.locator('#refresh').click();expect(page.locator('#refreshState')).to_contain_text('Snapshot check complete')
+                state['fixture']=newer;state['fail']=True;page.locator('#refresh').click();expect(page.locator('#summary')).to_contain_text('Snapshot fetch failed');expect(page.locator('.wait-cell')).to_have_count(6)
                 page.locator('#sourceDetails').click();expect(page.locator('#sourceDialog')).to_be_visible();before=len(requests);button=page.locator('#copyDiagnostics');assert button.bounding_box()['height']>=47.5
                 button.click();expect(page.locator('#diagnosticExportStatus')).to_contain_text('copied');text=page.evaluate('window.__copied');v=json.loads(text)
-                assert v['schema']=='nexus-client-diagnostics-v1' and v['snapshot']['run_id']=='123456789' and v['module_status']=='loaded'
+                assert v['schema']=='nexus-client-diagnostics-v1' and v['snapshot']['run_id']=='123456790' and v['module_status']=='loaded'
                 assert 'refresh_failed' in [e['code'] for e in v['events']] and 'refresh_ok' in [e['code'] for e in v['events']]
                 refreshes=[e['refresh'] for e in v['events'] if 'refresh' in e]
                 assert any(r['reason']=='initial' and r['transition']=='initial' and r['snapshot']['run_id']=='123456789' and r['duration_ms'] is not None and r['first_seen_at'] for r in refreshes)
-                assert any(r['reason']=='manual' and r['transition']=='failed' for r in refreshes)
+                assert any(r['reason']=='manual' and r['transition']=='failed' and r['received_at'] is None for r in refreshes)
+                assert {r['transition'] for r in refreshes}>={'initial','unchanged','newer','older','failed'}
+                accepted=[r for r in refreshes if r['transition'] in ('newer','older','failed')]
+                assert all(r['snapshot']['run_id']=='123456790' for r in accepted)
+                assert len({r['first_seen_at'] for r in accepted})==1
                 assert all('ca_regular' in r['freshness'] and 'us_nexus' in r['freshness'] for r in refreshes)
                 assert len(text.encode())<=16384
                 assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=50

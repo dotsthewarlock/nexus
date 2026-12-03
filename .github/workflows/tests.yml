@@ -83,6 +83,15 @@ jobs:
           python scripts/validate_snapshot.py /tmp/nexus-release-probe.json
           python scripts/report_health.py /tmp/nexus-release-probe.json
           python -c "import json; d=json.load(open('/tmp/nexus-release-probe.json')); assert all(d['sources'][k]['status']=='ok' for k in ('cbp','cbsa','dwt')), 'primary/operator source fetch unavailable'; assert all(len(d['directions'][k])==3 for k in ('ca','us')), 'partial primary coverage'"
+      - name: Preserve exact offline analysis source for D5 local replay
+        if: github.event_name == 'pull_request' && github.head_ref == 'prototype/nexus-d5-diagnostics'
+        run: |
+          mkdir -p qa-artifacts/d5-offline-tools/scripts qa-artifacts/d5-offline-tools/pilot qa-artifacts/d5-offline-tools/modules
+          cp scripts/analyze_capture.py scripts/capture_forecast.py scripts/capture_diagnostics.py scripts/observation_contract.py scripts/source_policy.py scripts/source_coverage.py scripts/validate_snapshot.py qa-artifacts/d5-offline-tools/scripts/
+          cp pilot/capture_replay.mjs qa-artifacts/d5-offline-tools/pilot/
+          cp modules/observations.mjs qa-artifacts/d5-offline-tools/modules/
+          cp decision.js qa-artifacts/d5-offline-tools/
+          (cd qa-artifacts/d5-offline-tools && sha256sum scripts/*.py pilot/capture_replay.mjs modules/observations.mjs decision.js) > qa-artifacts/d5-offline-tools.sha256
       - name: Preserve browser QA screenshots for review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # existing v4

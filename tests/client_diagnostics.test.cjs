@@ -13,3 +13,6 @@ clean.recordRefresh({reason:'PRIVATE',transition:'newer'});const out=clean.expor
 assert(out.length<=16384);assert(report.events.length<=50&&report.events.length>0);assert.equal(report.events.at(-1).refresh.reason,'manual');assert.equal(report.events.at(-1).refresh.freshness.ca_regular.current,2);assert(!out.includes('PRIVATE'));
 clean.clear();assert.equal(JSON.parse(clean.export({},390)).events.length,0);
 console.log('PASS D5 bounded sanitized refresh evidence');
+
+for(const reason of ['initial','manual','periodic','visible','resume'])clean.recordRefresh({reason,transition:'unchanged',duration_ms:1,selection:{vehicle:'passenger',lane:'nexus'}});
+assert.deepEqual(JSON.parse(clean.export({},390)).events.map(e=>e.refresh.reason),['initial','manual','periodic','visible','resume']);
