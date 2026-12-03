@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 try:
@@ -252,12 +253,18 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
         if cbsa_text is not None:
             candidates = [('fixture:cbsa', cbsa_format if cbsa_format != 'auto' else 'csv')]
         for url, mode in candidates:
+            # Optional stage evidence; keep original fallback and response semantics.
+            trace = diagnostics is not None and cbsa_text is None
+            started = time.monotonic() if trace else None
+            transport, normalization = 'other', 'not_attempted'
             try:
                 raw = cbsa_text if cbsa_text is not None else fetch('cbsa',url)
+                transport = 'ok'
                 if mode == 'csv':
                     data = normalize_cbsa_csv(raw)
                 else:
                     data = normalize_cbsa_html(raw)
+                normalization = 'ok'
                 result['directions']['ca'] = data
                 stamp=now_utc()
                 result['sources']['cbsa'] = {'status': 'ok', 'retrieved_at': stamp, 'last_success_at': stamp,
@@ -265,7 +272,17 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                                              'coverage': len(data)}
                 break
             except Exception as exc:
+                if trace:
+                    try:
+                        if transport != 'ok': transport = capture_diagnostics.classify_error(exc)
+                        elif normalization != 'ok': normalization = 'invalid_payload' if isinstance(exc,(ValueError,TypeError,KeyError)) else 'other'
+                    except Exception:
+                        pass
                 issues.append(f'{mode}: {type(exc).__name__}')
+            finally:
+                if trace:
+                    try: diagnostics.note_cbsa(mode, transport, normalization, min(600000, max(0, round((time.monotonic()-started)*1000))))
+                    except Exception: pass
         if 'cbsa' not in result['sources']:
             result['sources']['cbsa'] = {'status': 'error', 'retrieved_at': now_utc(),
                                         'url': CBSA_CSV_URL, 'error': '; '.join(issues)[:300]}
