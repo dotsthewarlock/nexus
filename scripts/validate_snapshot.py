@@ -69,6 +69,21 @@ def validate(data, now=None):
     for key in ('ontario511_events','ontario511_construction','ontario511_road_conditions','ontario511_alerts'):
         records=extra.get(key,[])
         require(isinstance(records,list) and all(isinstance(row,dict) for row in records),'Invalid advisory records: '+key)
+        require(len(records)<=60,'Advisory record limit exceeded: '+key)
+        for row in records:
+            if 'relevance' in row:
+                require(row['relevance']=='regional','Invalid advisory relevance')
+            for field in ('source_id','organization','link_id'):
+                if field in row:
+                    value=row[field]
+                    require(isinstance(value,str) and len(value)<=80 and (not value or re.fullmatch(r'[A-Za-z0-9 ._:-]+',value)),'Invalid advisory provenance')
+            if 'schedule' in row:
+                schedule=row['schedule']
+                require(isinstance(schedule,dict) and schedule.get('kind') in ('none','unresolved','daily_local'),'Invalid advisory schedule')
+                if schedule['kind']=='daily_local':
+                    require(set(schedule)=={'kind','start_minute','end_minute'} and all(type(schedule.get(k)) is int and 0<=schedule[k]<1440 for k in ('start_minute','end_minute')) and schedule['start_minute']!=schedule['end_minute'],'Invalid daily advisory schedule')
+                else:
+                    require(set(schedule)=={'kind'},'Unexpected advisory schedule fields')
     # Inspect all values, not only source metadata; avoid echoing any credential.
     serialized=json.dumps(data,allow_nan=False)
     require(not re.search(r'(?:[?&]|\\u0026)(?:key|api_key|apikey|access_token|token|signature)=',serialized,re.I),'Credential-bearing URL detected')

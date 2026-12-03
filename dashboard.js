@@ -1,5 +1,5 @@
 import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
-import { createPresentation } from './modules/presentation.mjs?v=031a1';
+import { createPresentation } from './modules/presentation.mjs?v=031a1&a1=1';
 import { createCamera } from './modules/media.mjs?v=031a1&zoom=2';
 import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=2';
 (function(){
@@ -35,7 +35,7 @@ const stamp=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString(unde
 const age=s=>D.age(s,Date.now());
 const primary=sourceKey;
 
-const {source,classify,displayModel,sortIds,sortStatus,collectNotices,coverage}=createPresentation({store,D,IDS,NAMES,sourceKey,classifyObservation,availability});
+const {source,classify,displayModel,sortIds,sortStatus,collectNotices,roadAdvisories,coverage}=createPresentation({store,D,IDS,NAMES,sourceKey,classifyObservation,availability});
 const categoryLabel=c=>({regular:'Regular',nexus:'NEXUS',ready:'Ready',fast:'FAST'}[c]||c);
 // Historical numerics may be shown only with an explicit old-report label.
  // Never use historical or unverified values to sort, rank or report lane counts.
@@ -144,6 +144,16 @@ function renderNotices(){
   :'');
  if(focused){const next=$('noticesList').querySelector?.(`button[data-crossing="${focused.crossing}"][data-direction="${focused.direction}"]`);(next||$('noticeOpen')).focus?.({preventScroll:true});}
 }
+function renderRoadAdvisories(){
+ const panel=$('roadAdvisories'),summary=$('roadAdvisorySummary'),list=$('roadAdvisoryList');
+ if(!panel||!summary||!list)return;
+ const rows=roadAdvisories(store.data);
+ const material=rows.filter(r=>r.material);
+ panel.hidden=!rows.length;
+ summary.textContent=material.length?material.length+' material Ontario road '+(material.length===1?'advisory':'advisories'):rows.length?'Ontario road information':'';
+ if($('roadAdvisoryLead'))$('roadAdvisoryLead').textContent=material[0]?.text||'';
+ updateHTML(list,rows.map(r=>'<li><strong>'+escape(r.text)+'</strong><p>'+escape(r.desc)+'</p><p class="detail-note">Ontario 511 · Updated '+escape(stamp(r.updated))+' · Retrieved '+escape(stamp(r.retrieved))+'</p></li>').join(''));
+}
 function render(){
  const sort=sortStatus();
  $('caHeading').innerHTML='<span class="country-flag" aria-hidden="true">🇨🇦</span><span>To Canada</span>'+(store.sort==='ca'&&!sort.paused?' <span class="sort-arrow" aria-hidden="true">↓</span>':'');
@@ -199,6 +209,7 @@ function render(){
  if($('summary').textContent!==summary)$('summary').textContent=summary;
  $('sourceDetails').setAttribute('aria-label','Official source freshness: '+freshness+'. Open diagnostics');
  renderNotices();
+ renderRoadAdvisories();
 
  renderDiagnostics();
  if($('detailDialog').open&&store.selected)renderDetail();

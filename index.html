@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f7f9fb">
   <meta name="description" content="Nexus Windsor–Detroit border inspection waits, both directions and three crossings.">
   <title>Nexus - Commuter · Border inspection waits</title>
-  <link rel="stylesheet" href="./dashboard.css?v=031a1">
+  <link rel="stylesheet" href="./dashboard.css?v=031a1&a1=1">
 </head>
 <body>
 <main class="app-shell" id="main">
@@ -26,6 +26,14 @@
       <button class="notice-more" id="noticesMore" type="button" aria-expanded="false" aria-controls="noticesList" hidden>Show more notices</button>
     </div>
     <div class="notices-list" id="noticesList" hidden></div>
+  </section>
+  <section id="roadAdvisories" class="road-advisories" aria-label="Ontario road advisories" hidden>
+    <p id="roadAdvisoryLead" class="road-advisory-lead"></p>
+    <details class="detail-disclosure"><summary id="roadAdvisorySummary">Ontario road information</summary>
+      <p class="detail-note">Windsor–Essex vicinity only. Road reports do not establish crossing access, inspection waits or unrestricted roads.</p>
+      <ul id="roadAdvisoryList"></ul>
+      <p class="detail-note">Source: <a href="https://511on.ca/" target="_blank" rel="noopener noreferrer">Ontario 511 · Ontario Ministry of Transportation</a>. Verify conditions before travel.</p>
+    </details>
   </section>
   <section id="availabilityPanel" class="availability-panel" data-state="limited" aria-label="Comparison availability">
     <h3 id="coverageTitle" tabindex="-1">Checking official reports</h3>
@@ -129,6 +137,6 @@
  <p class="detail-note">Close to return to crossing details, schedules and source reports.</p></div>
 </dialog>
 <script src="./decision.js?v=031a1"></script>
-<script type="module" src="./dashboard.js?v=031a1&d5=2&zoom=2"></script>
+<script type="module" src="./dashboard.js?v=031a1&d5=2&zoom=2&a1=1"></script>
 </body>
 </html>

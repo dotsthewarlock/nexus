@@ -3,7 +3,8 @@
 All fields are allowlisted. Coordinates identify vicinity only, NOT a verified
 route delay. Documentation: https://511on.ca/developers/doc
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import json
 import re
 
@@ -19,7 +20,7 @@ ATTRIBUTION_URL = 'https://511on.ca/'
 BOUNDS = (42.14, 42.39, -83.27, -82.87)
 ROAD_PATTERN = re.compile(
     r'\b(?:401|highway 3|hwy 3|route 3|e c row|ec row|'
-    r'huron church|ojibway|sandwich st|sandwich street|'
+    r'huron church|herb gray parkway|ojibway|sandwich st|sandwich street|'
     r'wyandotte|ouellette|goyeau|ambassador bridge|'
     r'gordie howe|detroit windsor tunnel|windsor detroit tunnel)\b'
 )
@@ -60,6 +61,58 @@ def _coords(entry):
     return None
 
 
+def _segment_hits(a, b, bounds=BOUNDS):
+    """Closed segment/rectangle intersection, not bounding-box overlap."""
+    lo, hi = 0.0, 1.0
+    for x, y, low, high in ((a[0], b[0], bounds[0], bounds[1]),
+                            (a[1], b[1], bounds[2], bounds[3])):
+        d = y - x
+        if not d:
+            if not low <= x <= high:
+                return False
+            continue
+        u, v = sorted(((low-x)/d, (high-x)/d))
+        lo, hi = max(lo, u), min(hi, v)
+        if lo > hi:
+            return False
+    return True
+
+
+# Officially identified road candidates, not verified segment geometry.
+# A1 must not assign a crossing/direction from a road name alone.
+CORRIDOR_CANDIDATES = {
+    'ambassador': ('huron church', 'highway 3'),
+    'tunnel': ('goyeau',),
+    'gordie': ('401', 'herb gray parkway'),
+}
+
+
+def _identity(value, limit=80):
+    if type(value) is int:
+        value = str(value)
+    return value if isinstance(value, str) and len(value) <= limit and re.fullmatch(r'[A-Za-z0-9 ._:-]+', value) else ''
+
+
+def _schedule(entry):
+    # Only the exact all-days format shown in the official Events example.
+    # Do not interpret free text or nonempty undocumented recurrence fields.
+    raw = entry.get('Comment')
+    if entry.get('Recurrence') or entry.get('RecurrenceSchedules'):
+        return {'kind': 'unresolved'}
+    if raw:
+        if isinstance(raw, str) and len(raw) <= 200:
+            m = re.fullmatch(r'Detailed closure information is as follows: All days: ([0-2]\d):([0-5]\d)-([0-2]\d):([0-5]\d)', raw.strip())
+            if m:
+                h, mm, j, nn = map(int, m.groups())
+                a, b = h*60+mm, j*60+nn
+                if h < 24 and j < 24 and a != b:
+                    return {'kind': 'daily_local', 'start_minute': a, 'end_minute': b}
+        return {'kind': 'unresolved'}
+    if re.search(r'\b(nightly|recurr\w*|daily|weekdays?|weekends?|intermittent)\b', _words(entry.get('Description'))):
+        return {'kind': 'unresolved'}
+    return {'kind': 'none'}
+
+
 def _polyline_hits(encoded):
     """Google encoded polyline; return true only if geometry touches the region."""
     if isinstance(encoded, str):
@@ -71,6 +124,7 @@ def _polyline_hits(encoded):
             continue
         lat = lon = pos = count = 0
         previous = None
+        hit = False
         try:
             while pos < len(part) and count < 20000:
                 result = []
@@ -89,15 +143,14 @@ def _polyline_hits(encoded):
                 lat += result[0]
                 lon += result[1]
                 point = (lat / 1e5, lon / 1e5)
-                if BOUNDS[0] <= point[0] <= BOUNDS[1] and BOUNDS[2] <= point[1] <= BOUNDS[3]:
-                    return True
-                if previous and (min(previous[0], point[0]) <= BOUNDS[1]
-                                 and max(previous[0], point[0]) >= BOUNDS[0]
-                                 and min(previous[1], point[1]) <= BOUNDS[3]
-                                 and max(previous[1], point[1]) >= BOUNDS[2]):
-                    return True
+                if not (-90 <= point[0] <= 90 and -180 <= point[1] <= 180):
+                    raise ValueError('Invalid coordinate')
+                if _segment_hits(point, point) or (previous is not None and _segment_hits(previous, point)):
+                    hit = True
                 previous = point
                 count += 1
+            if pos == len(part) and hit:
+                return True
         except (ValueError, IndexError):
             continue
     return False
@@ -109,10 +162,12 @@ def _timing(start, end, now):
     end_raw = _timestamp(end)
     if end_raw and datetime.fromisoformat(end_raw.replace('Z', '+00:00')) < now:
         return None
+    if start_raw and end_raw and start_raw >= end_raw:
+        return 'timing_unknown'
     if start_raw:
         begins = datetime.fromisoformat(start_raw.replace('Z', '+00:00'))
         if begins > now:
-            return 'upcoming' if (begins - now).days < 7 else None
+            return 'upcoming' if (begins - now).total_seconds() < 7*86400 else None
         return 'reported_active'
     return 'timing_unknown'
 
@@ -129,7 +184,12 @@ def _event(entry, kind, now):
         return None
     lat, lon = location if location is not None else (None, None)
     return {
-        'id': _clean(entry.get('ID'), 40),
+        'id': _identity(entry.get('ID'), 40),
+        'source_id': _identity(entry.get('SourceId')),
+        'organization': _identity(entry.get('Organization')),
+        'link_id': _identity(entry.get('LinkId')),
+        'relevance': 'regional',
+        'schedule': _schedule(entry),
         'category': kind,
         'roadway': road,
         'direction': _clean(entry.get('DirectionOfTravel'), 40),
@@ -165,6 +225,7 @@ def _road_condition(entry):
                              _words(' '.join(conditions) + ' ' + visibility)))
     return {
         'category': 'road_condition',
+        'relevance': 'regional',
         'roadway': road,
         'description': location,
         'conditions': conditions,
@@ -188,7 +249,9 @@ def _alert(entry, now):
         return None
     regions = entry.get('Regions')
     return {
-        'id': _clean(entry.get('Id'), 40),
+        'id': _identity(entry.get('Id'), 40),
+        'relevance': 'regional',
+        'schedule': {'kind': 'none'},
         'category': 'alert',
         'roadway': 'Windsor–Essex',
         'description': message,
@@ -210,7 +273,7 @@ def normalize(text, kind, observed_at=None):
     now = observed_at or datetime.now(timezone.utc)
     if now.tzinfo is None:
         raise ValueError('Timezone-aware observation time required')
-    items = []
+    items = {}
     for entry in payload:
         if not isinstance(entry, dict):
             continue
@@ -223,7 +286,44 @@ def normalize(text, kind, observed_at=None):
         else:
             raise ValueError('Unsupported Ontario 511 feed type')
         if item:
-            items.append(item)
-        if len(items) == 60:
-            break
-    return items
+            # Preserve conflicting spatial/directional records; never merge by text.
+            identity = (item.get('id'), item.get('organization'), item.get('source_id'),
+                        item.get('link_id'), item.get('roadway'), item.get('direction'),
+                        item.get('latitude'), item.get('longitude'), item.get('is_full_closure'))
+            canonical = json.dumps(item, sort_keys=True, separators=(',', ':'))
+            key = identity if item.get('id') else (canonical,)
+            current = items.get(key)
+            if current is None or (item.get('last_updated') or '', canonical) > (
+                    current.get('last_updated') or '', json.dumps(current, sort_keys=True, separators=(',', ':'))):
+                items[key] = item
+    return sorted(items.values(), key=lambda item: _priority(item, now))[:60]
+
+
+def _priority(item, now):
+    # Active timing is provider-reported, not verified physical operation.
+    s = item.get('schedule', {})
+    scheduled = s.get('kind') == 'none'
+    if s.get('kind') == 'daily_local':
+        zone = ZoneInfo('America/Toronto')
+        local = now.astimezone(zone)
+        stable = (now-timedelta(days=1)).astimezone(zone).utcoffset() == (now+timedelta(days=1)).astimezone(zone).utcoffset()
+        a, b, m = s['start_minute'], s['end_minute'], local.hour*60+local.minute
+        scheduled = stable and (a <= m < b if a < b else m >= a or m < b)
+    updated = item.get('last_updated')
+    age = (now-datetime.fromisoformat(updated.replace('Z', '+00:00'))).total_seconds()/60 if updated else float('inf')
+    active = item.get('timing') == 'reported_active' and bool(item.get('planned_end_at')) and scheduled and -2 <= age <= 120
+    lane = _words(item.get('lanes_affected'))
+    material = bool(re.search(r'\b(?:closed|blocked|alternating|reduced)\b', lane))
+    if active and item.get('is_full_closure'):
+        rank = 0
+    elif active and (material or _words(item.get('severity')) in ('major', 'severe', 'high') or item.get('type') == 'accidentsAndIncidents' or item.get('high_importance')):
+        rank = 1
+    elif item.get('is_adverse') and -2 <= age <= 60:
+        rank = 2
+    elif item.get('category') == 'construction' or item.get('is_full_closure') or material:
+        rank = 3
+    else:
+        rank = 4
+    updated = item.get('last_updated')
+    time_rank = -datetime.fromisoformat(updated.replace('Z', '+00:00')).timestamp() if updated else 0
+    return rank, time_rank, json.dumps(item, sort_keys=True, separators=(',', ':'))
