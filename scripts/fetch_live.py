@@ -257,7 +257,6 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
             trace = diagnostics is not None and cbsa_text is None
             started = time.monotonic() if trace else None
             transport, normalization = 'other', 'not_attempted'
-            normalization_reason = None
             try:
                 raw = cbsa_text if cbsa_text is not None else fetch('cbsa',url)
                 transport = 'ok'
@@ -276,16 +275,13 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                 if trace:
                     try:
                         if transport != 'ok': transport = capture_diagnostics.classify_error(exc)
-                        elif normalization != 'ok':
-                            normalization = 'invalid_payload' if isinstance(exc,(ValueError,TypeError,KeyError)) else 'other'
-                            normalization_reason = 'other'
-                            normalization_reason = getattr(exc, 'cbsa_normalization_reason', None) or 'other'
+                        elif normalization != 'ok': normalization = 'invalid_payload' if isinstance(exc,(ValueError,TypeError,KeyError)) else 'other'
                     except Exception:
                         pass
                 issues.append(f'{mode}: {type(exc).__name__}')
             finally:
                 if trace:
-                    try: diagnostics.note_cbsa(mode, transport, normalization, min(600000, max(0, round((time.monotonic()-started)*1000))), normalization_reason=normalization_reason)
+                    try: diagnostics.note_cbsa(mode, transport, normalization, min(600000, max(0, round((time.monotonic()-started)*1000))))
                     except Exception: pass
         if 'cbsa' not in result['sources']:
             result['sources']['cbsa'] = {'status': 'error', 'retrieved_at': now_utc(),

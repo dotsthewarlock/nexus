@@ -57,12 +57,9 @@ class RowParser(HTMLParser):
 
 def normalize_cbsa_table_rows(rows):
     groups = {}
-    structured = False
-    invalid_timestamp = False
     for row in rows:
         if len(row) < 4:
             continue
-        structured = True
         key = port_id(row[0])
         if not key:
             continue
@@ -71,7 +68,6 @@ def normalize_cbsa_table_rows(rows):
         commercial, traveller, stamp = row[-3], row[-2], row[-1]
         obs = parse_datetime(stamp)
         if obs is None:
-            invalid_timestamp = True
             continue  # Reject ambiguous rows; never substitute retrieval time.
         reading = parse_wait(traveller)
         trucks = parse_wait(commercial)
@@ -81,18 +77,7 @@ def normalize_cbsa_table_rows(rows):
         groups.setdefault(key, []).append(record)
     out = {k:r for k,rows in groups.items() if (r:=select_crossing(rows, ('standard','commercial'))) is not None}
     if not out:
-        # Report only the existing rejection boundary. Unrelated crossing rows
-        # (including headers) are not evidence of a mixed Windsor rejection.
-        exc = ValueError('CBSA table has no matching dated Windsor crossings')
-        try:
-            exc.cbsa_normalization_reason = (
-                'mixed_rejections' if groups and invalid_timestamp else
-                'duplicate_conflict' if groups else
-                'invalid_timestamp' if invalid_timestamp else
-                'no_matching_crossing' if structured else 'insufficient_structure')
-        except Exception:
-            pass  # Optional telemetry must not replace the original error.
-        raise exc
+        raise ValueError('CBSA table has no matching dated Windsor crossings')
     return out
 
 
