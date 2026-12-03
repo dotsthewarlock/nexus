@@ -40,11 +40,21 @@ def main():
                     elif '/data/live.json' in r.request.url:r.fulfill(status=200,content_type='application/json',body=json.dumps(state['fixture']))
                     else:r.continue_()
                 ctx.route('**/*',route);page=ctx.new_page();page.on('pageerror',lambda e:errors.append(type(e).__name__));page.on('response',lambda r:response.update({r.url.split('?')[0]:(r.status,r.headers.get('content-type',''))}))
-                page.add_init_script("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text}}})")
+                page.add_init_script("""Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__copied=text}}});window.__minuteCallbacks=[];const schedule=window.setInterval.bind(window);window.setInterval=(fn,ms,...args)=>{if(ms===60000)window.__minuteCallbacks.push(()=>fn(...args));return schedule(fn,ms,...args)};""")
                 page.goto(origin,wait_until='domcontentloaded');expect(page.locator('.wait-cell')).to_have_count(6);expect(page.locator('#summary')).to_contain_text('CBSA checked')
                 status,mime=response[origin+'modules/diagnostics.mjs'];assert status==200 and 'javascript' in mime
-                # Disable only the existing automatic refresh to isolate the export's network effects.
-                page.locator('#settingsOpen').click();page.locator('#pauseUpdates').click();page.locator('#settingsClose').click();page.wait_for_function('!history.state?.nexusSurface')
+                # Exercise the actual existing visibility and periodic callbacks without a real minute delay.
+                def completed_check(action):
+                    before=sum('/data/live.json' in u for u in requests)
+                    action()
+                    expect(page.locator('#refresh')).to_have_attribute('aria-busy','false')
+                    assert sum('/data/live.json' in u for u in requests)==before+1
+                completed_check(lambda:page.evaluate("document.dispatchEvent(new Event('visibilitychange'))"))
+                completed_check(lambda:page.evaluate("window.__minuteCallbacks[0]()"))
+                # Pause, resume (one existing snapshot request), then pause to isolate export effects.
+                page.locator('#settingsOpen').click();page.locator('#pauseUpdates').click()
+                completed_check(lambda:page.locator('#pauseUpdates').click())
+                page.locator('#pauseUpdates').click();page.locator('#settingsClose').click();page.wait_for_function('!history.state?.nexusSurface')
                 page.locator('#refresh').click();expect(page.locator('#refreshState')).to_contain_text('Snapshot check complete')
                 newer=json.loads(json.dumps(fixture));newer['collection']['run_id']='123456790';newer['generated_at']=(datetime.fromisoformat(fixture['generated_at'].replace('Z','+00:00'))+timedelta(seconds=1)).isoformat()
                 state['fixture']=newer;page.locator('#refresh').click();expect(page.locator('#refreshState')).to_contain_text('Snapshot check complete')
@@ -62,6 +72,12 @@ def main():
                 assert all(r['snapshot']['run_id']=='123456790' for r in accepted)
                 assert len({r['first_seen_at'] for r in accepted})==1
                 assert all('ca_regular' in r['freshness'] and 'us_nexus' in r['freshness'] for r in refreshes)
+                assert {r['reason'] for r in refreshes}>={'initial','manual','periodic','visible','resume'}
+                initial=next(r for r in refreshes if r['transition']=='initial')
+                assert initial['selection']=={'vehicle':'passenger','lane':'nexus'} and initial['operator_report_current'] is True
+                assert all(initial['freshness'][k]['current']==3 and 60<=initial['freshness'][k]['min_observation_age_seconds']<=240 for k in ('ca_regular','us_regular','us_nexus','ca_selected','us_selected'))
+                assert all(r['duration_ms'] is not None and r['duration_ms']>=0 for r in refreshes)
+                assert all(r['first_seen_at']==initial['first_seen_at'] for r in refreshes if r['snapshot']['run_id']=='123456789')
                 assert len(text.encode())<=16384
                 assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=50
                 page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('PRIVATE_CLIPBOARD_ERROR')}}})")
