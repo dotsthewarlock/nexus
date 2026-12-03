@@ -51,7 +51,15 @@ def main():
                 assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=50
                 page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('PRIVATE_CLIPBOARD_ERROR')}}})")
                 button.click();field=page.locator('#diagnosticExport');expect(field).to_be_visible();expect(field).to_be_focused();assert field.get_attribute('readonly') is not None;assert 'PRIVATE_CLIPBOARD_ERROR' not in field.input_value()
-                page.set_viewport_size({'width':320,'height':640});page.add_style_tag(content='html{font-size:32px!important}');assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1');assert len(requests)==before and not outgoing
+                page.set_viewport_size({'width':320,'height':640});page.add_style_tag(content='html{font-size:32px!important}')
+                # CSS-injected text scaling is not a native viewport event. Use the
+                # inherited M3 fixture methodology and wait for actual reflow.
+                page.evaluate("window.dispatchEvent(new Event('resize'))")
+                expect(page.locator('html')).to_have_attribute('data-large-text','true')
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                assert page.locator('#sourceDialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+                box=field.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=321,box
+                assert len(requests)==before and not outgoing
                 page.locator('#sourceClose').click();page.wait_for_function('!history.state?.nexusSurface');expect(page.locator('#sourceDetails')).to_be_focused();assert field.input_value()=='' and not field.is_visible()
                 state['fail']=False;page.reload(wait_until='domcontentloaded');expect(page.locator('#summary')).to_contain_text('CBSA checked');page.locator('#sourceDetails').click();page.locator('#copyDiagnostics').click();v=json.loads(page.evaluate('window.__copied'));assert 'refresh_failed' not in [e['code'] for e in v['events']];assert not errors and not outgoing
                 print('PASS diagnostics actual origin, module MIME, clipboard/fallback, failure retention, local session reset, no export network, 320px/200% and focus')
