@@ -3,9 +3,9 @@
 All fields are allowlisted. Coordinates identify vicinity only, NOT a verified
 route delay. Documentation: https://511on.ca/developers/doc
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import json
-import math
 import re
 
 ENDPOINTS = {
@@ -251,6 +251,7 @@ def _alert(entry, now):
     return {
         'id': _identity(entry.get('Id'), 40),
         'relevance': 'regional',
+        'schedule': {'kind': 'none'},
         'category': 'alert',
         'roadway': 'Windsor–Essex',
         'description': message,
@@ -295,19 +296,29 @@ def normalize(text, kind, observed_at=None):
             if current is None or (item.get('last_updated') or '', canonical) > (
                     current.get('last_updated') or '', json.dumps(current, sort_keys=True, separators=(',', ':'))):
                 items[key] = item
-    return sorted(items.values(), key=_priority)[:60]
+    return sorted(items.values(), key=lambda item: _priority(item, now))[:60]
 
 
-def _priority(item):
+def _priority(item, now):
     # Active timing is provider-reported, not verified physical operation.
-    active = item.get('timing') == 'reported_active' and item.get('schedule', {}).get('kind', 'none') == 'none'
+    s = item.get('schedule', {})
+    scheduled = s.get('kind') == 'none'
+    if s.get('kind') == 'daily_local':
+        zone = ZoneInfo('America/Toronto')
+        local = now.astimezone(zone)
+        stable = (now-timedelta(days=1)).astimezone(zone).utcoffset() == (now+timedelta(days=1)).astimezone(zone).utcoffset()
+        a, b, m = s['start_minute'], s['end_minute'], local.hour*60+local.minute
+        scheduled = stable and (a <= m < b if a < b else m >= a or m < b)
+    updated = item.get('last_updated')
+    age = (now-datetime.fromisoformat(updated.replace('Z', '+00:00'))).total_seconds()/60 if updated else float('inf')
+    active = item.get('timing') == 'reported_active' and bool(item.get('planned_end_at')) and scheduled and -2 <= age <= 120
     lane = _words(item.get('lanes_affected'))
     material = bool(re.search(r'\b(?:closed|blocked|alternating|reduced)\b', lane))
     if active and item.get('is_full_closure'):
         rank = 0
     elif active and (material or _words(item.get('severity')) in ('major', 'severe', 'high') or item.get('type') == 'accidentsAndIncidents' or item.get('high_importance')):
         rank = 1
-    elif item.get('is_adverse'):
+    elif item.get('is_adverse') and -2 <= age <= 60:
         rank = 2
     elif item.get('category') == 'construction' or item.get('is_full_closure') or material:
         rank = 3

@@ -26,3 +26,12 @@ data.supplemental.ontario511_events=[row];data.sources.ontario511={status:'error
 assert.equal(p.roadAdvisories(data,now)[0].timing,'Historical context');
 assert.equal(p.roadAdvisories(data,now)[0].material,false);
 console.log('PASS A1 regional advice, source gates, expiry, recurrence, identity and direction');
+
+data.sources.ontario511={status:'ok',retrieved_at:stamp(-1)};
+data.supplemental.ontario511_events=[{...row,last_updated:stamp(-121)}];
+assert.equal(p.roadAdvisories(data,now)[0].material,false);
+const dst=Date.parse('2026-11-01T06:30:00Z');
+data.generated_at=new Date(dst-60000).toISOString();
+data.sources.ontario511.retrieved_at=data.generated_at;
+data.supplemental.ontario511_events=[{...row,start_at:new Date(dst-3600000).toISOString(),planned_end_at:new Date(dst+3600000).toISOString(),last_updated:data.generated_at,schedule:{kind:'daily_local',start_minute:0,end_minute:300}}];
+assert.equal(p.roadAdvisories(data,dst)[0].timing,'Schedule unverified');

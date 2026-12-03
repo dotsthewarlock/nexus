@@ -86,7 +86,7 @@ function roadAdvisories(data,now=Date.now()){
   if(!src||!Array.isArray(rows))continue;
   const age=D.age(src.last_success_at||src.retrieved_at,now);
   const fresh=src.status==='ok'&&!src.retained_previous&&D.age(src.retrieved_at,now)<=limit&&D.age(data.generated_at,now)<=20;
-  if(!fresh&&(!(src.status==='ok'||src.retained_previous===true)||age>Math.min(120,limit*2)))continue;
+  if(!fresh&&(!(src.status==='ok'||(src.status==='error'&&src.retained_previous===true))||age>Math.min(120,limit*2)))continue;
   for(const r of rows.slice(0,60)){
    if(!r||typeof r!=='object')continue;
    const road=typeof r.roadway==='string'?r.roadway.slice(0,80):'';
@@ -100,7 +100,7 @@ function roadAdvisories(data,now=Date.now()){
    const lane=typeof r.lanes_affected==='string'?r.lanes_affected:'';
    const material=r.is_full_closure===true||r.high_importance===true||r.is_adverse===true||/\b(closed|blocked|alternating|reduced)\b/i.test(lane)||/^(major|severe|high)$/i.test(r.severity||'')||r.type==='accidentsAndIncidents';
    const active=timing==='Reported active'||timing==='Reported conditions';
-   const label=r.is_full_closure===true?'Reported road closure':r.is_adverse===true?'Adverse road conditions':material?'Road advisory':'Road information';
+   const label=r.is_full_closure===true?(active?'Reported road closure':'Road closure report'):r.is_adverse===true?'Adverse road conditions':material?'Road advisory':'Road information';
    const desc=typeof r.description==='string'?r.description.slice(0,450):'';
    const direction=typeof r.direction==='string'?r.direction.slice(0,40):'';
    const text=[label,road,direction,timing].filter(Boolean).join(' · ');

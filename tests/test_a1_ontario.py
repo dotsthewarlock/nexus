@@ -40,3 +40,26 @@ class TestA1(unittest.TestCase):
         a['RecurrenceSchedules']='unverified'; self.assertEqual(self.norm([a])[0]['schedule']['kind'],'unresolved')
         self.assertEqual(self.norm([a])[0]['relevance'],'regional')
         self.assertNotIn('Comment',self.norm([a])[0])
+
+    def test_geometry_missing_and_outside(self):
+        a=self.event()
+        self.assertEqual(self.norm([dict(a, Latitude=44.0)]),[])
+        self.assertEqual(self.norm([dict(a, Latitude=None, Longitude=None, EncodedPolyline='???')]),[])
+        self.assertEqual(self.norm([a])[0]['relevance'],'regional')
+
+    def test_validator_accepts_old_and_new(self):
+        from scripts import validate_snapshot as v
+        from scripts import fetch_live as f
+        d=f.empty_snapshot()
+        d['generated_at']=self.now.isoformat()
+        d['sources']['cbp']={'status':'error','retrieved_at':self.now.isoformat()}
+        d['sources']['cbsa']={'status':'error','retrieved_at':self.now.isoformat()}
+        old=self.norm([self.event()])[0]
+        for k in ('relevance','schedule','source_id','organization','link_id'):
+            old.pop(k)
+        d['supplemental']['ontario511_events']=[old]
+        v.validate(d,self.now)
+        d['supplemental']['ontario511_events']=self.norm([self.event()])
+        v.validate(d,self.now)
+        d['supplemental']['ontario511_events'][0]['schedule']={'kind':'daily_local','start_minute':1440,'end_minute':1}
+        with self.assertRaises(ValueError): v.validate(d,self.now)
