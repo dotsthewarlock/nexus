@@ -48,6 +48,11 @@ def main():
                 button.click();expect(page.locator('#diagnosticExportStatus')).to_contain_text('copied');text=page.evaluate('window.__copied');v=json.loads(text)
                 assert v['schema']=='nexus-client-diagnostics-v1' and v['snapshot']['run_id']=='123456789' and v['module_status']=='loaded'
                 assert 'refresh_failed' in [e['code'] for e in v['events']] and 'refresh_ok' in [e['code'] for e in v['events']]
+                refreshes=[e['refresh'] for e in v['events'] if 'refresh' in e]
+                assert any(r['reason']=='initial' and r['transition']=='initial' and r['snapshot']['run_id']=='123456789' and r['duration_ms'] is not None and r['first_seen_at'] for r in refreshes)
+                assert any(r['reason']=='manual' and r['transition']=='failed' for r in refreshes)
+                assert all('ca_regular' in r['freshness'] and 'us_nexus' in r['freshness'] for r in refreshes)
+                assert len(text.encode())<=16384
                 assert 'SYNTHETIC_PRIVATE_ERROR' not in text and origin not in text and len(v['events'])<=50
                 page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('PRIVATE_CLIPBOARD_ERROR')}}})")
                 button.click();field=page.locator('#diagnosticExport');expect(field).to_be_visible();expect(field).to_be_focused();assert field.get_attribute('readonly') is not None;assert 'PRIVATE_CLIPBOARD_ERROR' not in field.input_value()

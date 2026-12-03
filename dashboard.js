@@ -1,7 +1,7 @@
 import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
 import { createPresentation } from './modules/presentation.mjs?v=031a1';
 import { createCamera } from './modules/media.mjs?v=031a1';
-import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1';
+import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=1';
 (function(){
 'use strict';
 const D=window.NexusDecision;
@@ -10,6 +10,24 @@ const $=id=>document.getElementById(id);
 const key='nexus-m1-sort';
 const categories={passenger:[['regular','Regular'],['nexus','NEXUS'],['ready','Ready']],commercial:[['regular','Regular'],['fast','FAST']]};
 const clientDiagnostics=createClientDiagnostics();
+let diagnosticFirstSeen=null,diagnosticSeenKey=null,diagnosticSessionActive=true;
+const diagnosticAgeSeconds=(value,now)=>{const n=D.age(value,now);return Number.isFinite(n)?Math.min(86400,Math.round(n*60)):null};
+function recordRefreshEvidence(reason,transition,started,received){
+ try{
+  if(!diagnosticSessionActive)return;
+  const data=store.data,now=received.getTime(),key=data?.generated_at+'|'+data?.collection?.run_id;
+  if(data&&key!==diagnosticSeenKey){diagnosticSeenKey=key;diagnosticFirstSeen=received.toISOString()}
+  const groups={ca_regular:['ca','passenger','regular'],us_regular:['us','passenger','regular'],us_nexus:['us','passenger','nexus'],ca_selected:['ca',store.vehicle,store.vehicle==='passenger'&&store.lane==='nexus'?'regular':store.lane],us_selected:['us',store.vehicle,store.lane]};
+  const freshness={};
+  for(const [k,[dir,vehicle,lane]] of Object.entries(groups)){
+   const cells=IDS.map(id=>classifyObservation(data,id,dir,vehicle,lane,D,now));
+   const ages=cells.filter(v=>['current','stale'].includes(v.kind)).map(v=>diagnosticAgeSeconds(v.raw?.observation_at,now)).filter(x=>x!==null);
+   freshness[k]={current:cells.filter(v=>v.kind==='current').length,min_observation_age_seconds:ages.length?Math.min(...ages):null,max_observation_age_seconds:ages.length?Math.max(...ages):null};
+  }
+  const operator=D.dwtNexusLane?.(data,'tunnel','ca','passenger','nexus',now);
+  clientDiagnostics.recordRefresh({reason,transition,duration_ms:Number.isFinite(started)?Math.max(0,Math.min(600000,Math.round(performance.now()-started))):null,received_at:received.toISOString(),first_seen_at:diagnosticFirstSeen,snapshot:{assembled_at:data?.generated_at,run_id:data?.collection?.run_id},snapshot_age_seconds:diagnosticAgeSeconds(data?.generated_at,now),freshness,operator_report_current:['current','reported_zero'].includes(operator?.kind)});
+ }catch{} // Local diagnostics never change refresh or rendering outcome.
+}
 const store={data:null,sort:'fixed',vehicle:'passenger',lane:'nexus',selected:null,direction:'ca',lastFetch:null,error:null,busy:false,noticesExpanded:false};
 try{const v=localStorage.getItem(key);if(['fixed','ca','us'].includes(v))store.sort=v}catch{}
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -308,17 +326,21 @@ function updateLanes(){
  if(!allowed.some(x=>x[0]===store.lane))store.lane='regular';
  sel.value=store.lane;
 }
-async function refresh(){
+async function refresh(reason='initial'){
  if(store.busy)return;store.busy=true;clientDiagnostics.add('refresh_started');
+ let transition='failed',received=null,started=null;
+ try{started=performance.now()}catch{}
  $('refresh').setAttribute('aria-busy','true');if(store.manualRefresh||!store.data)$('refreshState').textContent='Checking latest snapshot…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),13000);
  try{
   const next=await loadSnapshot(fetch,controller.signal,D);
-  if(!store.data||Date.parse(next.generated_at)>=Date.parse(store.data.generated_at)){store.data=next;clientDiagnostics.add('refresh_ok');}
-  else clientDiagnostics.add('refresh_older_ignored');
-  store.lastFetch=new Date().toISOString();store.error=null;
- }catch(e){store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';clientDiagnostics.add(e.name==='AbortError'?'refresh_timeout':'refresh_failed');}
- finally{clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
+  const previous=store.data;
+  if(!previous||Date.parse(next.generated_at)>=Date.parse(previous.generated_at)){
+   transition=!previous?'initial':Date.parse(next.generated_at)>Date.parse(previous.generated_at)?'newer':next.collection?.run_id===previous.collection?.run_id?'unchanged':'same_time_conflict';store.data=next;
+  }else transition='older';
+  received=new Date();store.lastFetch=received.toISOString();store.error=null;
+ }catch(e){transition=e.name==='AbortError'?'timeout':'failed';store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
+ finally{recordRefreshEvidence(reason,transition,started,received||new Date());clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
 }
 
 function syncLargeText(){
@@ -332,7 +354,8 @@ function init(){
  clientDiagnostics.add('module_ready');
  window.addEventListener('error',()=>clientDiagnostics.add('app_error'));
  window.addEventListener('unhandledrejection',()=>clientDiagnostics.add('unhandled_rejection'));
- window.addEventListener('pagehide',()=>clientDiagnostics.clear());
+ window.addEventListener('pagehide',()=>{diagnosticSessionActive=false;diagnosticFirstSeen=null;diagnosticSeenKey=null;clientDiagnostics.clear()});
+ window.addEventListener('pageshow',()=>{diagnosticSessionActive=true});
  // Export is entirely local and explicit; clipboard denial exposes a manual copy field.
  $('copyDiagnostics')?.addEventListener('click',async()=>{
   const text=clientDiagnostics.export(store,window.innerWidth);
@@ -387,13 +410,13 @@ function init(){
  $('detailCa').addEventListener('click',()=>{store.direction='ca';renderDetail();rememberDetail()});
  $('detailUs').addEventListener('click',()=>{store.direction='us';renderDetail();rememberDetail()});
  $('resetSort').addEventListener('click',()=>{store.sort='fixed';try{localStorage.removeItem(key)}catch{}render()});
- $('refresh').addEventListener('click',()=>{store.manualRefresh=true;refresh()});
+ $('refresh').addEventListener('click',()=>{store.manualRefresh=true;refresh('manual')});
  document.addEventListener('click',e=>{if(!e.target.closest('.sort-wrap')){$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false')}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sortMenu').hidden){e.preventDefault();$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false');$('sortToggle').focus();return;}if(e.key==='Escape'&&$('detailDialog').open&&$('detailDialog').dataset.pane==='true'&&!$('settingsDialog').open&&!$('sourceDialog').open&&!media?.isOpen()){e.preventDefault();closeDialog('detailDialog')}});
- $('pauseUpdates').addEventListener('click',()=>{store.paused=!store.paused;$('pauseUpdates').setAttribute('aria-pressed',String(!!store.paused));$('pauseUpdates').textContent=store.paused?'Resume automatic updates':'Pause automatic updates';$('refreshState').textContent=store.paused?'Automatic snapshot checks paused. Observation ages still expire.':'';if(!store.paused)refresh()});
+ $('pauseUpdates').addEventListener('click',()=>{store.paused=!store.paused;$('pauseUpdates').setAttribute('aria-pressed',String(!!store.paused));$('pauseUpdates').textContent=store.paused?'Resume automatic updates':'Pause automatic updates';$('refreshState').textContent=store.paused?'Automatic snapshot checks paused. Observation ages still expire.':'';if(!store.paused)refresh('resume')});
  render();refresh();
- setInterval(()=>{if(!document.hidden&&!store.paused)refresh()},60000);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!store.paused)refresh()});
+ setInterval(()=>{if(!document.hidden&&!store.paused)refresh('periodic')},60000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!store.paused)refresh('visible')});
  setInterval(()=>{if(!document.hidden)render()},60000);
 }
 init();

@@ -61,6 +61,19 @@ class Capture:
         self.clock = time.monotonic()
         self.attempts = {k: [] for k in SOURCES}
         self.previous = None
+        self.cbsa_path = []
+
+    def note_cbsa(self, endpoint, transport, normalization, duration_ms):
+        # Fixed vocabularies only. A stage record never contains URLs or messages.
+        try:
+            if endpoint not in ('csv', 'html') or len(self.cbsa_path) >= 2: return
+            if transport not in ('ok','rate_limited','http_4xx','http_5xx','http_other','timeout','transport','invalid_payload','other'): return
+            if normalization not in ('not_attempted','ok','invalid_payload','other'): return
+            duration = bounded(duration_ms, 600000)
+            reason = 'transport_failure' if transport != 'ok' else 'normalization_failure' if normalization not in ('ok','not_attempted') else None
+            self.cbsa_path.append({'endpoint':endpoint,'transport':transport,'normalization':normalization,'duration_ms':duration,'fallback_reason':reason if endpoint == 'csv' else None})
+        except Exception:
+            pass
 
     def fetch(self, name, fn, url):
         before = time.monotonic()
@@ -133,6 +146,8 @@ def record(data, previous=None, capture=None, model=None):
                'coverage':bounded(src.get('coverage'),10000),'min_check_minutes':source_policy.MIN_CHECK_INTERVAL_MINUTES[name],
                'attempts':attempts,'request_count':len(attempts) if capture else None,
                'decision':'cache_guard' if state=='cached' else 'existing_fetch_path' if state in ('fetched','failed','retained') else 'not_collected'}
+        if name == 'cbsa' and capture and capture.cbsa_path:
+            row['retrieval_path'] = [dict(step) for step in capture.cbsa_path]
         if state in ('failed','retained'):
             row['failure_code']=attempts[-1]['outcome'] if attempts and attempts[-1]['outcome']!='ok' else 'normalize_or_source_failure'
         if name in PRIMARY:

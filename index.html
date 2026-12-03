@@ -117,7 +117,7 @@
  <div class="settings-body"><header class="sheet-header"><h2 id="sourceTitle" tabindex="-1">Source health</h2><button id="sourceClose" class="icon-button" type="button" aria-label="Close source health">×</button></header>
  <p>Agency observation age determines comparison eligibility; checking a source does not make its reports current.</p>
  <details open class="detail-disclosure"><summary>Source checks and snapshot timestamps</summary><div id="diagnosticBody" class="diagnostics">No official snapshot loaded.</div></details>
- <section><h3>Local diagnostics</h3><p>Copy a bounded, sanitized session report for troubleshooting. Nothing is sent automatically.</p><button id="copyDiagnostics" class="secondary-button" type="button">Copy diagnostics</button><p id="diagnosticExportStatus" role="status" class="detail-note"></p><textarea id="diagnosticExport" class="diagnostic-export" aria-label="Sanitized diagnostics to copy" rows="8" readonly hidden></textarea></section></div>
+ <section><h3>Local diagnostics</h3><p>Copy a bounded, sanitized session report for troubleshooting, including snapshot checks and freshness. Nothing is sent automatically.</p><button id="copyDiagnostics" class="secondary-button" type="button">Copy diagnostics</button><p id="diagnosticExportStatus" role="status" class="detail-note"></p><textarea id="diagnosticExport" class="diagnostic-export" aria-label="Sanitized diagnostics to copy" rows="8" readonly hidden></textarea></section></div>
 </dialog>
 <dialog id="cameraDialog" class="camera-modal" aria-labelledby="cameraTitle">
  <div class="sheet-body"><header class="sheet-header"><div><h2 id="cameraTitle" tabindex="-1">Crossing camera</h2><p id="cameraSubtitle" class="detail-note"></p></div><button id="closeCamera" class="icon-button" aria-label="Close and stop camera" type="button">×</button></header>
@@ -129,6 +129,6 @@
  <p class="detail-note">Close to return to crossing details, schedules and source reports.</p></div>
 </dialog>
 <script src="./decision.js?v=031a1"></script>
-<script type="module" src="./dashboard.js?v=031a1"></script>
+<script type="module" src="./dashboard.js?v=031a1&d5=1"></script>
 </body>
 </html>

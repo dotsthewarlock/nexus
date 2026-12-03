@@ -28,6 +28,34 @@ class CaptureTests(unittest.TestCase):
             a=mod.collect();expected=len(calls);calls.clear();b=mod.collect(diagnostics=c)
         self.assertEqual(a,b);self.assertEqual(len(calls),expected);self.assertEqual(sum(map(len,c.attempts.values())),expected)
         s=json.dumps(d.record(b,None,c));self.assertNotIn('SECRET',s);self.assertNotIn('http',s.replace('http_',''));self.assertIn('rate_limited',s)
+    def test_cbsa_stage_path_and_request_parity(self):
+        for scenario in ('csv_ok','csv_parse_failure','csv_transport_failure','both_fail'):
+            with self.subTest(scenario=scenario):
+                def fixture(url):
+                    if url == mod.CBSA_CSV_URL:
+                        if scenario in ('csv_transport_failure','both_fail'):
+                            raise HTTPError(url,503,'PRIVATE',{},None)
+                        return CBSA_CSV if scenario=='csv_ok' else 'PRIVATE_INVALID_CSV'
+                    if url == mod.CBSA_HTML_URL:
+                        if scenario=='both_fail': raise HTTPError(url,429,'PRIVATE',{},None)
+                        return 'SYNTHETIC_HTML'
+                    raise HTTPError(url,503,'PRIVATE',{},None)
+                capture=d.Capture()
+                with patch.object(mod,'get_text',side_effect=fixture) as get,patch.object(mod,'normalize_cbsa_html',return_value=mod.normalize_cbsa_csv(CBSA_CSV)),patch.object(mod,'now_utc',return_value=iso(100)):
+                    a=mod.collect();calls=list(get.call_args_list);get.reset_mock()
+                    b=mod.collect(diagnostics=capture)
+                    self.assertEqual(calls,get.call_args_list);self.assertEqual(a,b)
+                path=d.record(b,None,capture)['sources']['cbsa']['retrieval_path']
+                self.assertEqual(path[0]['endpoint'],'csv')
+                self.assertEqual(len(path),1 if scenario=='csv_ok' else 2)
+                if scenario=='csv_parse_failure':
+                    self.assertEqual(path[0]['transport'],'ok')
+                    self.assertNotEqual(path[0]['normalization'],'ok')
+                    self.assertEqual(path[0]['fallback_reason'],'normalization_failure')
+                if scenario in ('csv_transport_failure','both_fail'):
+                    self.assertEqual(path[0]['fallback_reason'],'transport_failure')
+                    self.assertEqual(path[0]['normalization'],'not_attempted')
+                self.assertNotIn('PRIVATE',json.dumps(path))
     def test_privacy_allowlist_and_size(self):
         a=snap(0,-1);b=snap(20,5,0);b['collection'].update(run_id='PRIVATE_ID',trigger='PRIVATE_TRIGGER');b['sources']['cbp'].update(url='https://private?token=PRIVATE',error='PRIVATE_ERROR');b['supplemental']['extra']={'description':'PRIVATE_BODY'}
         with patch.dict('os.environ',{'GITHUB_SHA':'PRIVATE_REV'}):v=d.record(b,a,d.Capture(),{'sources':{}})
