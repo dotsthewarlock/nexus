@@ -19,6 +19,8 @@ except ModuleNotFoundError:
 
 SOURCES = tuple(source_policy.MIN_CHECK_INTERVAL_MINUTES)
 PRIMARY = ('cbp', 'cbsa', 'dwt')
+CBSA_NORMALIZATION_REASONS = ('insufficient_structure', 'no_matching_crossing', 'invalid_timestamp',
+                              'duplicate_conflict', 'mixed_rejections', 'other')
 MAX_BYTES = 16384
 UTC = timezone.utc
 
@@ -63,7 +65,7 @@ class Capture:
         self.previous = None
         self.cbsa_path = []
 
-    def note_cbsa(self, endpoint, transport, normalization, duration_ms):
+    def note_cbsa(self, endpoint, transport, normalization, duration_ms, normalization_reason=None):
         # Fixed vocabularies only. A stage record never contains URLs or messages.
         try:
             if endpoint not in ('csv', 'html') or len(self.cbsa_path) >= 2: return
@@ -71,7 +73,10 @@ class Capture:
             if normalization not in ('not_attempted','ok','invalid_payload','other'): return
             duration = bounded(duration_ms, 600000)
             reason = 'transport_failure' if transport != 'ok' else 'normalization_failure' if normalization not in ('ok','not_attempted') else None
-            self.cbsa_path.append({'endpoint':endpoint,'transport':transport,'normalization':normalization,'duration_ms':duration,'fallback_reason':reason if endpoint == 'csv' else None})
+            step = {'endpoint':endpoint,'transport':transport,'normalization':normalization,'duration_ms':duration,'fallback_reason':reason if endpoint == 'csv' else None}
+            if transport == 'ok' and normalization in ('invalid_payload', 'other') and normalization_reason is not None:
+                step['normalization_reason'] = (normalization_reason if type(normalization_reason) is str and normalization_reason in CBSA_NORMALIZATION_REASONS else 'other')
+            self.cbsa_path.append(step)
         except Exception:
             pass
 

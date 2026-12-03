@@ -1,11 +1,11 @@
-import copy,json,tempfile,unittest
+import copy,csv,json,tempfile,unittest
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
-from scripts import capture_diagnostics as d, capture_forecast as f, analyze_capture
+from scripts import capture_diagnostics as d, capture_forecast as f, analyze_capture, capture_history as history
 from scripts.validate_snapshot import validate
-from test_fetch import CBP,CBSA_CSV,mod
+from test_fetch import CBP,CBSA_CSV,CBSA_HTML,mod
 
 BASE=datetime(2026,12,1,12,tzinfo=timezone.utc)
 def iso(minutes):return (BASE+timedelta(minutes=minutes)).isoformat().replace('+00:00','Z')
@@ -86,5 +86,119 @@ class CaptureTests(unittest.TestCase):
     def test_archive_dedup_discontinuity(self):
         a=snap(0,-1);b=snap(20,5,0);c=snap(200,190,180)
         out,model=analyze_capture.analyze([c,b,a,b]);self.assertEqual(out['snapshots'],3);self.assertEqual(out['duplicates'],1);self.assertEqual(out['linked_intervals'],1);self.assertEqual(out['unlinked_intervals'],1);self.assertIsNone(model['sources']['cbp']['model'])
+
+
+class CbsaReasonTests(unittest.TestCase):
+    stamp = '2026-11-18 12:15 EST'
+    header = 'Port of entry,Commercial flow,Travellers flow,Updated\n'
+    duplicate = ('Ambassador Bridge,No Delay,10 minutes,2026-11-18 12:15 EST\n'
+                 'Ambassador Bridge,No Delay,20 minutes,2026-11-18 12:15 EST\n')
+    invalid = 'Windsor Tunnel,No Delay,No Delay,PRIVATE_INVALID_TIMESTAMP\n'
+
+    def run_collection(self, csv_text, html_text=CBSA_HTML, *, previous=None, capture=None, clock=None):
+        def fixture(url):
+            if url == mod.CBSA_CSV_URL:
+                if isinstance(csv_text, Exception): raise csv_text
+                return csv_text
+            if url == mod.CBSA_HTML_URL:
+                if isinstance(html_text, Exception): raise html_text
+                return html_text
+            if url == mod.CBP_URL: return json.dumps(CBP)
+            raise HTTPError(url,503,'PRIVATE',{},None)
+        with patch.dict('os.environ', {'GITHUB_RUN_ID':'1234','GITHUB_SHA':'a'*40}, clear=True), \
+             patch.object(mod,'get_text',side_effect=fixture) as get, \
+             patch.object(mod,'now_utc',return_value=clock or iso(100)):
+            out=mod.collect(previous=previous,diagnostics=capture)
+        calls=[call.args[0] for call in get.call_args_list]
+        return out,calls
+
+    def test_failure_reason_matrix_and_request_parity(self):
+        for reason,raw in (
+            ('insufficient_structure','PRIVATE'),
+            ('no_matching_crossing',self.header+'Other crossing,No Delay,No Delay,'+self.stamp),
+            ('invalid_timestamp',self.header+self.invalid),
+            ('duplicate_conflict',self.header+self.duplicate),
+            ('mixed_rejections',self.header+self.invalid+self.duplicate),
+            ('other','X'* (csv.field_size_limit()+1)),
+        ):
+            with self.subTest(reason=reason):
+                c=d.Capture()
+                a,calls=self.run_collection(raw)
+                b,with_calls=self.run_collection(raw,capture=c)
+                self.assertEqual(a,b); self.assertEqual(calls,with_calls)
+                self.assertEqual([x for x in calls if x in (mod.CBSA_CSV_URL,mod.CBSA_HTML_URL)], [mod.CBSA_CSV_URL,mod.CBSA_HTML_URL])
+                self.assertEqual(b['sources']['cbsa']['coverage'],3)
+                self.assertEqual(len(c.attempts['cbsa']),2)
+                path=c.cbsa_path
+                self.assertEqual(path[0]['normalization_reason'],reason)
+                self.assertEqual(path[0]['fallback_reason'],'normalization_failure')
+                self.assertNotIn('normalization_reason',path[1])
+                c.started=iso(99)  # Match the synthetic assembly clock.
+                with patch.dict('os.environ', {'GITHUB_SHA':'a'*40}):
+                    sidecar=d.record(b,None,c)
+                self.assertEqual(sidecar['schema'],'nexus-capture-diagnostics-v1')
+                self.assertNotIn('PRIVATE',json.dumps(sidecar))
+                projected=history.collection(sidecar)
+                self.assertIsNotNone(projected)
+                self.assertNotIn('normalization_reason',json.dumps(projected))
+                legacy=copy.deepcopy(sidecar)
+                for step in legacy['sources']['cbsa']['retrieval_path']:
+                    step.pop('normalization_reason',None)
+                self.assertEqual(projected,history.collection(legacy))
+                self.assertLess(len(history.encode(sidecar)),d.MAX_BYTES)
+                if reason!='other':
+                    with self.assertRaises(ValueError) as cm: mod.normalize_cbsa_csv(raw)
+                    self.assertEqual(type(cm.exception),ValueError)
+                    self.assertEqual(cm.exception.args,('CBSA table has no matching dated Windsor crossings',))
+
+    def test_success_partial_and_semantics(self):
+        for raw,expected in ((CBSA_CSV,3),(self.header+self.invalid+'Ambassador Bridge,Closed,No Delay,'+self.stamp,1),
+                             (self.header+'Ambassador Bridge,Not Applicable,unrecognized,'+self.stamp,1)):
+            with self.subTest(coverage=expected):
+                c=d.Capture();out,calls=self.run_collection(raw,capture=c)
+                self.assertEqual(out['sources']['cbsa']['coverage'],expected)
+                self.assertEqual([x for x in calls if x in (mod.CBSA_CSV_URL,mod.CBSA_HTML_URL)], [mod.CBSA_CSV_URL])
+                self.assertNotIn('normalization_reason',c.cbsa_path[0])
+        self.assertEqual(mod.normalize_cbsa_csv(CBSA_CSV),mod.normalize_cbsa_html(CBSA_HTML))
+        port=mod.normalize_cbsa_csv('Ambassador Bridge,Closed,No Delay,'+self.stamp)['ambassador']
+        self.assertEqual(port['commercial']['status'],'closed');self.assertIsNone(port['commercial']['minutes'])
+        self.assertEqual(port['standard']['minutes'],0);self.assertEqual(port['standard']['observation_at'],'2026-11-18T17:15:00Z')
+        unknown=mod.normalize_cbsa_csv('Ambassador Bridge,Not Applicable,unrecognized,'+self.stamp)['ambassador']
+        for category in ('standard','commercial'):
+            self.assertEqual(unknown[category]['status'],'unavailable');self.assertIsNone(unknown[category]['minutes'])
+
+    def test_transport_and_both_fail(self):
+        c=d.Capture();err=HTTPError(mod.CBSA_CSV_URL,429,'PRIVATE',{},None)
+        out,calls=self.run_collection(err,'<table></table>',capture=c)
+        self.assertEqual(c.cbsa_path[0]['transport'],'rate_limited');self.assertNotIn('normalization_reason',c.cbsa_path[0])
+        self.assertEqual(c.cbsa_path[1]['normalization_reason'],'insufficient_structure')
+        self.assertIsNone(c.cbsa_path[1]['fallback_reason'])
+        self.assertEqual(out['sources']['cbsa']['status'],'error');self.assertEqual(out['directions']['ca'],{})
+        self.assertEqual(len(c.attempts['cbsa']),2)
+
+    def test_cache_and_stale_retention(self):
+        now=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
+        prior,_=self.run_collection(CBSA_CSV,clock=now)
+        c=d.Capture();out,calls=self.run_collection('PRIVATE',previous=prior,capture=c,clock=now)
+        self.assertTrue(out['sources']['cbsa']['cache_reused']);self.assertEqual(c.cbsa_path,[])
+        self.assertEqual(c.attempts['cbsa'],[]);self.assertNotIn(mod.CBSA_CSV_URL,calls)
+        old=copy.deepcopy(prior);stamp=(datetime.now(timezone.utc)-timedelta(minutes=15)).isoformat(timespec='seconds').replace('+00:00','Z')
+        old['generated_at']=stamp;old['sources']['cbsa']['retrieved_at']=stamp;old['sources']['cbsa']['last_success_at']=stamp
+        c=d.Capture();out,_=self.run_collection('PRIVATE','<table></table>',previous=old,capture=c,clock=now)
+        self.assertEqual(out['sources']['cbsa']['status'],'error');self.assertTrue(out['sources']['cbsa']['retained_previous'])
+        self.assertEqual(out['sources']['cbsa']['last_success_at'],stamp);self.assertEqual(out['directions']['ca'],prior['directions']['ca'])
+        self.assertEqual(len(c.attempts['cbsa']),2)
+
+    def test_allowlist_and_optional_failure(self):
+        c=d.Capture();c.note_cbsa('csv','ok','invalid_payload',1,'PRIVATE')
+        self.assertEqual(c.cbsa_path[0]['normalization_reason'],'other')
+        c.note_cbsa('html','ok','ok',1,'duplicate_conflict');self.assertNotIn('normalization_reason',c.cbsa_path[1])
+        c.note_cbsa('csv','ok','invalid_payload',1,'invalid_timestamp');self.assertEqual(len(c.cbsa_path),2)
+        c=d.Capture();c.note_cbsa('csv','ok','invalid_payload',1);self.assertNotIn('normalization_reason',c.cbsa_path[0])
+        a,calls=self.run_collection(self.invalid)
+        with patch.object(d.Capture,'note_cbsa',side_effect=RuntimeError('PRIVATE')):
+            b,with_calls=self.run_collection(self.invalid,capture=d.Capture())
+        self.assertEqual(a,b);self.assertEqual(calls,with_calls)
+
 
 if __name__=='__main__':unittest.main()
