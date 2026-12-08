@@ -23,6 +23,8 @@ STATES = ('fetched','cached','retained','failed','not_collected','not_configured
 OUTCOMES = ('ok','rate_limited','http_4xx','http_5xx','http_other','timeout','transport','invalid_payload','other')
 CATEGORIES = ('standard','nexus','ready','commercial','fast')
 CHANGES = ('advanced','unchanged','regressed','coverage_changed','value_only','unknown')
+# Mirrors the existing collector's bounded diagnostic vocabulary.
+CBSA_REASONS = ('insufficient_structure','no_matching_crossing','invalid_timestamp','duplicate_conflict','mixed_rejections','other')
 ART = re.compile(r'nexus-diagnostics-([0-9]{1,20})-([1-9][0-9]{0,5})')
 def obj(v): return v if isinstance(v,dict) else {}
 def enum(v, choices): return v if isinstance(v,str) and v in choices else None
@@ -68,6 +70,14 @@ def source(v):
             if all(x is not None for x in vals.values()) and sum(vals.values())==3 and boolean(q.get('comparable'))==(vals['current']>=2):
                 out['inspection_coverage'][k]={**vals,'comparable':q['comparable']}
     return out
+def retrieval_stage(v):
+    v=obj(v)
+    out={'endpoint':enum(v.get('endpoint'),('csv','html')),'transport':enum(v.get('transport'),OUTCOMES),'normalization':enum(v.get('normalization'),('not_attempted','ok','invalid_payload','other')),'duration_ms':count(v.get('duration_ms'),600000),'fallback_reason':enum(v.get('fallback_reason'),('transport_failure','normalization_failure'))}
+    reason=enum(v.get('normalization_reason'),CBSA_REASONS)
+    if reason and out['endpoint'] and out['transport']=='ok' and out['normalization'] in ('invalid_payload','other'):
+        out['normalization_reason']=reason
+    return out
+
 def collection(v):
     v=obj(v)
     if v.get('schema')!='nexus-capture-diagnostics-v1': return None
@@ -81,7 +91,7 @@ def collection(v):
     r['sources']={k:source(v['sources'][k]) for k in SOURCES if isinstance(v['sources'].get(k),dict)}
     cbsa=obj(v['sources'].get('cbsa')); path=cbsa.get('retrieval_path')
     if 'cbsa' in r['sources'] and isinstance(path,list) and len(path)<=2:
-        r['sources']['cbsa']['retrieval_path']=[{'endpoint':enum(obj(x).get('endpoint'),('csv','html')),'transport':enum(obj(x).get('transport'),OUTCOMES),'normalization':enum(obj(x).get('normalization'),('not_attempted','ok','invalid_payload','other')),'duration_ms':count(obj(x).get('duration_ms'),600000),'fallback_reason':enum(obj(x).get('fallback_reason'),('transport_failure','normalization_failure'))} for x in path]
+        r['sources']['cbsa']['retrieval_path']=[retrieval_stage(x) for x in path]
     return r if len(encode(r))<=SIDE else None
 def publication(v,c):
     v=obj(v)
@@ -95,6 +105,20 @@ def entry(c,p,attempt):
     if not c or not attempt: return None
     return {'attempt':attempt,'collection':c,'publication':publication(p,c)}
 def key(e): return (e['collection']['run_id'],e['attempt'])
+def merge_collection(a,b):
+    """Only enrich absent optional reasons; all other differences still conflict."""
+    if a==b: return a
+    import copy
+    left,right=copy.deepcopy(a),copy.deepcopy(b)
+    lp=left.get('sources',{}).get('cbsa',{}).get('retrieval_path',[])
+    rp=right.get('sources',{}).get('cbsa',{}).get('retrieval_path',[])
+    if len(lp)!=len(rp): return None
+    for l,r in zip(lp,rp):
+        x,y=l.get('normalization_reason'),r.get('normalization_reason')
+        if x and y and x!=y: return None
+        if x or y: l['normalization_reason']=r['normalization_reason']=x or y
+    return left if left==right and len(encode(left))<=SIDE else None
+
 def merge(rows,now):
     earliest=now-timedelta(days=7); m={}; conflicts=set()
     for raw in rows:
@@ -102,9 +126,12 @@ def merge(rows,now):
         if not e or not earliest<=dt(e['collection']['assembled_at'])<=now: continue
         k=key(e); old=m.get(k)
         if k in conflicts: continue
-        if old and (old['collection']!=e['collection'] or old['publication'] and e['publication'] and old['publication']!=e['publication']):
-            m.pop(k); conflicts.add(k)
-        elif not old or e['publication']: m[k]=e
+        if old:
+            c=merge_collection(old['collection'],e['collection'])
+            if c is None or old['publication'] and e['publication'] and old['publication']!=e['publication']:
+                m.pop(k); conflicts.add(k)
+            else: m[k]={'attempt':e['attempt'],'collection':c,'publication':e['publication'] or old['publication']}
+        else: m[k]=e
     return sorted(m.values(),key=lambda x:(x['collection']['assembled_at'],key(x))),len(conflicts)
 def pack(rows,now,status,page):
     rows,conflicts=merge(rows,now); total=len(rows); rows=rows[-CAP:]
