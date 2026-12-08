@@ -1,59 +1,11 @@
-# M2c proposal — independent Nexus publication watchdog
+# Nexus recovery scheduler — clean replacement
 
-**Status:** Selected for deployment (owner approval). **Worker uploaded to Cloudflare on November 19, 2026 (EST); cron remains DISABLED and no GitHub dispatch secret is configured.** This is deployed code, not an active recovery scheduler.  
-**Verified:** November 19, 2026.  
-**Current architecture:** Python collector, GitHub Actions, GitHub Pages; retain all.
+One Worker resource, encrypted GITHUB_ACTIONS_TOKEN, no public dispatch route. The Worker is an independent recovery scheduler for the existing publisher, not a collector. Existing GitHub native schedule and provider guards remain unchanged. A single Worker cron entry remains; recovery is eligible only at UTC :18/:38/:58 (20-minute bound), with a 90-second delivery guard from the normalized UTC minute. Cloudflare scheduled timestamps may include seconds; normalize epoch milliseconds, reject future/invalid timestamps and use the normalized minute as the deduplication key. The 2026-12-08 19:18:07 UTC live cron event demonstrated this boundary. A fresh public snapshot suppresses recovery. Unknown snapshot, history, redirects, authentication, rate limits or changed run identity fail closed. Two inspections precede a single dispatch attempt. No retries. Manual redirect mode is supported with compatibility date 2026-11-19 and no compatibility flags.
 
-## Evidence and scope
+The external stuck run 47899952836 is isolated only if exact incident identity is unchanged, it has zero jobs, subsequent successful collection exists, and the incident expiry (2026-12-10 05:00 UTC) has not passed. Every other active publisher blocks recovery. No cancellation, provider calls, new bindings, or new service. The exception expires at the assessment boundary; review before expiry. Cross-isolate exactly-once is not guaranteed; GitHub history is not an atomic lock. Native/manual scheduling or a previously invisible dispatch can still race; existing Pages concurrency and source guards remain intact.
 
-Existing GitHub publishing cron targets every 10 minutes at 3,13,23,33,43,53 UTC but [M2 issue #19](https://github.com/dotsthewarlock/nexus/issues/19) documents multi-hour gaps and a stable-window audit with four expected slots and zero schedule-triggered starts. Agency requests have succeeded during actual runs. A recent fetch does not prove a recent agency observation.
+Validate with Node synthetic fixtures and the official pinned workerd binary under the deployed compatibility date using isolated fixture responses; no real credentials or network to providers. Deploy exact tested source as a single version of the existing Worker. Preserve previous inactive version and exact Git tree as incident evidence; neither v4 nor v5 is a healthy service fallback. Emergency containment is to pause only the existing Worker cron after rechecking the active deployment and schedules, leaving the independent GitHub schedule and publisher unchanged. Restore the exact saved cron only after the recovery issue is resolved; this is a degraded-mode containment action, not restoration of reliable automatic publication. Verify ordinary cron dispatch, collection and Pages publication; cleanup only after acceptance. Historical incident evidence remains in Git and Actions history, not active logic.
 
-**Candidate:** One separate Cloudflare Worker with a Cron Trigger. It checks published Nexus snapshot age and, only when publication is overdue and GitHub is not already publishing, requests the existing workflow_dispatch event. This does not move the site, collector, credentials or data.
+## Durable runtime validation
 
-## Designed trigger
-
-1. Cloudflare cron: **8,18,28,38,48,58 * * * *** (UTC), five minutes after GitHub's native schedule.
-2. Fetch the publicly served Pages data/live.json with a cache-busting query. A valid nexus-live-v2 snapshot generated within **12 minutes** stops further action.
-3. Otherwise fetch the existing GitHub publishing workflow run history. If a run is queued, waiting, in progress, or began within **8 minutes**, skip to avoid duplicate jobs.
-4. If no suitable run exists, POST the JSON body {"ref":"main"} to the existing GitHub publishing workflow dispatch API.
-5. Record success or failure in Cloudflare cron execution history, without logging credentials.
-
-The thresholds are **provisional operational heuristics**, not official agency SLAs. Cloudflare cron is also best-effort, not guaranteed. A stale/publicly unreachable snapshot can trigger recovery, but no scheduler can force fresh underlying CBP/CBSA observations.
-
-## Secret and security
-
-**One owner action remains before activation.** Create a GitHub fine-grained personal access token restricted to **dotsthewarlock/nexus only**, with repository **Actions: Read and write** permission. This permission is required by the [official workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event). Prefer an expiration and rotation plan.
-
-Store the token as Cloudflare Worker **encrypted secret GITHUB_ACTIONS_TOKEN**. Never put its value into chat, repository source, logs, Pages assets, public JSON or a URL. The Worker has **no public dispatch endpoint**; all incoming HTTP requests get a 404.
-
-The Cloudflare account already has the new isolated Worker **nexus-publish-watchdog** (deployment `f08d5f6da62b4a1f9b2485316a027c66`). Verified immediately after upload: **0 cron triggers, no secret bindings, workers.dev disabled, previews disabled**. No existing Workers were modified.
-
-## Activation sequence (requires approval)
-
-1. **Complete:** Reviewed source and offline fixtures (CI passed); uploaded the new Worker, no public route and cron disabled.
-2. **Owner action:** Create the least-privilege fine-grained GitHub token and securely configure encrypted Worker secret `GITHUB_ACTIONS_TOKEN` via the Cloudflare dashboard. Do not paste the token into a chat or commit.
-3. Verify the Worker exposes the secret *binding name only* (not its value); only then enable cron `8,18,28,38,48,58 * * * *` UTC.
-4. Verify one overdue-snapshot test yields an actual workflow_dispatch run in GitHub Actions, and a recent snapshot/active publisher yields no duplicate.
-5. Review 24h logs and resulting publication cadence, then assess overlap/cost. Initially keep GitHub cron as redundant fallback.
-
-**Do not enable cron before the secret is installed.** No keys are read or published in the frontend.
-
-## Cost and failure modes
-
-A 10-minute trigger is about **144 scheduled calls per day**. Cloudflare documents Free plan capacity of 100,000 requests/day and up to five cron triggers per account, subject to plan eligibility and limits. This Worker uses one public Pages request and up to two GitHub API requests per invocation. GitHub Actions minutes, credential rotation and Cloudflare trigger reliability are the main operational tradeoffs. If the GitHub API is unavailable, the Worker reports failure; it does not report a false success.
-
-A status-only external uptime monitor needs no GitHub credential, but can only **detect** stale publication, not recover it. This design provides a narrow authenticated recovery trigger, but it does require approval of the added security dependency.
-
-## Documentation
-
-- [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
-- [Cloudflare scheduled handlers](https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/)
-- [Cloudflare encrypted Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-- [Workers pricing and limits](https://developers.cloudflare.com/workers/platform/pricing/)
-- [GitHub workflow dispatch API and fine-grained token permissions](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
-
-**Recommendation (Proposed):** Approve a single Cloudflare Cron watchdog as a backup to existing GitHub scheduled collection. Do not migrate the current collector/host. The current code proposal alone does not activate scheduling.
-
-## Deployment verification (November 19, 2026 EST)
-
-Cloudflare API returned success for the uploaded module: `nexus-publish-watchdog`, deployment `f08d5f6da62b4a1f9b2485316a027c66`. A separate read-back confirmed **0 scheduled triggers**, **no secret bindings**, and workers.dev/preview URLs **disabled**. This is deliberately dormant, not a successful automatic recovery. The current Pages publisher and CBP/CBSA/511 collector are untouched. Enabling the schedule before the encrypted token is configured would only generate failures.
+The isolated fixture and workerd configuration are maintained here, not deployed as runtime code. From repository root, run `node tests/watchdog_m2c.test.cjs` and `workerd test ops/cloudflare/watchdog-runtime.capnp` using official workerd v1.20261207.1 (Linux x64 compressed asset SHA-256 aab9bc1e95e505b7388606058af48f7889e5d2f23de1eefe2935b6d687388b22). The fixture service replaces global outbound and the internet service prohibits network access. No real tokens or providers. Repeat this affected check for future scheduler changes; do not require it for unrelated application revisions.
