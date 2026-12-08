@@ -1,0 +1,32 @@
+name: Nexus credential preflight safety acceptance
+on:
+  push:
+    branches: ['validate-nexus-closeout-2026-12-08']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact source and Node fixtures
+        run: |
+          test "$(git rev-parse HEAD^)" = "b3c22724e0dd9633ebdd30ab1e1c686142753339"
+          git diff --exit-code HEAD^ HEAD -- ops tests
+          node --check ops/cloudflare/nexus-publish-watchdog.mjs
+          node tests/watchdog_m2c.test.cjs
+      - name: Actual pinned Workers runtime, no provider access
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/cloudflare/workerd/releases/download/v1.20261207.1/workerd-linux-64.gz -o /tmp/workerd.gz
+          echo 'aab9bc1e95e505b7388606058af48f7889e5d2f23de1eefe2935b6d687388b22  /tmp/workerd.gz' | sha256sum -c -
+          gzip -dc /tmp/workerd.gz > /tmp/workerd
+          chmod 700 /tmp/workerd
+          /tmp/workerd --version
+          timeout --kill-after=5s 30s /tmp/workerd test ops/cloudflare/watchdog-runtime.capnp
