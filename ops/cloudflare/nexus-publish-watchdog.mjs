@@ -84,8 +84,32 @@ export function createScheduler(){
   }finally{running=false}
  };
 }
+
+// Temporary credential-context preflight: one existing off-slot, GETs only.
+// No provider requests, no dispatch, no new route or trigger.
+const PREFLIGHT_MINUTE=Date.parse('2026-12-08T19:48:00Z');
+export async function credentialPreflight(env,clock=Date.now,fetcher=fetch){
+ const token=env?.GITHUB_ACTIONS_TOKEN;if(typeof token!=='string'||!token.trim())return {reason:'secret_missing'};
+ const safeNumber=n=>Number.isSafeInteger(n)?n:null;
+ const safeDate=v=>Number.isFinite(date(v))?new Date(date(v)).toISOString():null;
+ const safeRun=r=>({id:safeNumber(r?.id),attempt:safeNumber(r?.run_attempt),workflow:safeNumber(r?.workflow_id),branch:r?.head_branch==='main'?'main':'other',sha_ok:/^[a-f0-9]{40}$/.test(r?.head_sha??''),status:ACTIVE.includes(r?.status)||r?.status==='completed'?r.status:'other',conclusion:r?.conclusion===null?null:TERMINAL.includes(r?.conclusion)?r.conclusion:'other',created:safeDate(r?.created_at),updated:safeDate(r?.updated_at),valid:validRun(r,clock())});
+ const trace=async req=>{
+  const u=new URL(req.url);
+  if(req.method!=='GET'||!(u.hostname==='api.github.com'&&u.pathname.startsWith('/repos/dotsthewarlock/nexus/actions/')||u.hostname==='dotsthewarlock.github.io'&&u.pathname==='/nexus/data/live.json'))throw Error('preflight read boundary');
+  const response=await fetcher(req);let v;try{v=await response.clone().json()}catch{}
+  const e={endpoint:u.hostname==='api.github.com'?(u.pathname.endsWith('/runs')?'runs':u.pathname.endsWith('/jobs')?'jobs':'incident'):'snapshot',filter:u.searchParams.get('status')??'recent',http:response.status,total:safeNumber(v?.total_count),total_type:typeof v?.total_count,rows_type:Array.isArray(v?.workflow_runs)?'array':typeof v?.workflow_runs,count:Array.isArray(v?.workflow_runs)?v.workflow_runs.length:Array.isArray(v?.jobs)?v.jobs.length:null};
+  if(Array.isArray(v?.workflow_runs))e.rows=v.workflow_runs.slice(0,8).map(safeRun);
+  else if(v?.id)e.run=safeRun(v);
+  if(e.endpoint==='snapshot')e.generated_at=safeDate(v?.generated_at);
+  console.log('Nexus credential preflight read: '+JSON.stringify(e));return response;
+ };
+ const h=headers(token),first=await inspect(trace,h,clock());
+ const second=first.reason==='eligible'?await inspect(trace,h,clock()):null;
+ return {first,second};
+}
+
 const recover=createScheduler();
 export default {
- async scheduled(controller,env){console.log('Nexus watchdog: '+JSON.stringify(await recover(env,controller.scheduledTime)))},
+ async scheduled(controller,env){const now=Date.now();if(minute(controller.scheduledTime)===PREFLIGHT_MINUTE&&now>=PREFLIGHT_MINUTE&&now-PREFLIGHT_MINUTE<=90000){console.log('Nexus credential preflight: '+JSON.stringify(await credentialPreflight(env)));return}console.log('Nexus watchdog: '+JSON.stringify(await recover(env,controller.scheduledTime)))},
  async fetch(){return new Response('Not found',{status:404,headers:{'Cache-Control':'no-store'}})}
 };
