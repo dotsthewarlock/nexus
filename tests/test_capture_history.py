@@ -44,3 +44,35 @@ class History(unittest.TestCase):
                 f=json.loads(h.build(NOW,'9',1,p));self.assertEqual(api.call_count,2);self.assertEqual(len(f['entries']),1);self.assertIsNone(f['entries'][0]['publication'])
             with patch.object(h,'public_read',return_value=h.encode(f)),patch.object(h,'api',side_effect=OSError):
                 g=json.loads(h.build(NOW,'9',1,p));self.assertEqual(len(g['entries']),1);self.assertEqual(g['recovery'],'partial')
+
+    def test_optional_cbsa_reason_roundtrip_and_conflict(self):
+        from scripts.capture_diagnostics import CBSA_NORMALIZATION_REASONS
+        self.assertEqual(h.CBSA_REASONS,CBSA_NORMALIZATION_REASONS)
+        c=row()
+        stage={'endpoint':'csv','transport':'ok','normalization':'invalid_payload','fallback_reason':'normalization_failure','duration_ms':10}
+        c['sources']['cbsa']={'state':'fetched','retrieval_path':[stage]}
+        old=h.entry(c,pub(c),1)
+        self.assertNotIn('normalization_reason',old['collection']['sources']['cbsa']['retrieval_path'][0])
+        for reason in h.CBSA_REASONS:
+            stage['normalization_reason']=reason
+            new=h.entry(c,None,1)
+            for pair in ([old,new],[new,old]):
+                rows,n=h.merge(pair,NOW)
+                self.assertEqual(n,0)
+                self.assertTrue(rows[0]['publication']['verified'])
+                self.assertEqual(rows[0]['collection']['sources']['cbsa']['retrieval_path'][0]['normalization_reason'],reason)
+                self.assertEqual(h.collection(rows[0]['collection']),rows[0]['collection'])
+            self.assertEqual(json.loads(h.pack([new],NOW,'ok',2))['entries'][0],new)
+        stage['normalization_reason']='invalid_timestamp'
+        a=h.entry(c,None,1)
+        stage['normalization_reason']='duplicate_conflict'
+        b=h.entry(c,None,1)
+        self.assertEqual(h.merge([a,b],NOW),([],1))
+        stage['duration_ms']=11
+        self.assertEqual(h.merge([old,h.entry(c,None,1)],NOW),([],1))
+        stage['normalization_reason']='PRIVATE arbitrary payload'
+        self.assertNotIn(b'PRIVATE',h.encode(h.entry(c,None,1)))
+        stage['normalization_reason']='invalid_timestamp'
+        for transport,norm in [('timeout','invalid_payload'),('ok','ok'),('ok','not_attempted')]:
+            stage.update(transport=transport,normalization=norm)
+            self.assertNotIn('normalization_reason',h.entry(c,None,1)['collection']['sources']['cbsa']['retrieval_path'][0])
