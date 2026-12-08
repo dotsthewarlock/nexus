@@ -1,0 +1,30 @@
+name: Nexus watchdog synthetic acceptance
+on:
+  push:
+    branches: [prep-watchdog-reliability-2026-12-08]
+    paths:
+      - 'ops/cloudflare/**'
+      - 'tests/watchdog_m2c.test.cjs'
+      - '.github/workflows/watchdog-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  watchdog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify exact candidate scope and syntax
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:.github/workflows/publish.yml)" = 8dd3fa894f0e431de71b9b52d27a05e5cd8bda68
+          test "$(git rev-parse HEAD:.github/workflows/tests.yml)" = a41230ab190952650fbf71ba1073b580630a7c52
+          node --check ops/cloudflare/nexus-publish-watchdog.mjs
+          node --check tests/watchdog_m2c.test.cjs
+      - name: Hosted synthetic watchdog policy
+        run: node tests/watchdog_m2c.test.cjs

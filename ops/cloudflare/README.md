@@ -1,3 +1,26 @@
+# Nexus publication watchdog — incident remediation candidate (December 8, 2026)
+
+**Isolated candidate; no deployment authorization.** Production repository remains `71192058f3264fec41a927af5f426c381b1ea744`; active Worker version `ee86faff-a388-496f-831c-b7cffe411ed4`, 100% of traffic, deployment `9fba3ede-4376-4f8b-ae6f-103452cb39d9`. Existing encrypted token binding name `GITHUB_ACTIONS_TOKEN`; never expose value. Cron enabled November 20: `8,18,28,38,48,58 * * * *` UTC. November 19 dormant state below is historical only.
+
+## Incident and correction
+Run [1449](https://github.com/dotsthewarlock/nexus/actions/runs/47899952836) attempt 1 remains queued unchanged since 2026-12-07 19:18:09 UTC, with zero jobs. Normal and force cancellation failed (operator reported HTTP 409). Cloudflare logs show dispatch accepted at 19:18 UTC, then persistent active/recent suppression from 19:28 onward. Subsequent native runs succeeded; manual run [1452](https://github.com/dotsthewarlock/nexus/actions/runs/48123439369) succeeded December 8 at 17:53 UTC, including verified Pages deployment. No collector or publication change warranted.
+
+- S1/S2: temporary exception for exactly run 47899952836, attempt 1, main, workflow ID 422950649, original commit and unchanged creation/update timestamps, queued with no conclusion, zero attempt-specific jobs, subsequent successful run evidence, independent direct identity read. Unrelated older queued runs are diagnosed but never bypassed. Incomplete, inconsistent or unknown history/status blocks recovery.
+- S3: retain 12-minute snapshot and 8-minute recent-completion protections; minimum 20-minute start interval based on observed run history; fixed eligible recovery slots :18/:38/:58 UTC, <=90s late, no repeated dispatch within an invocation, local isolate serialization/cooldown, second inspection before POST. Existing 10-minute cron unchanged. Reads only Pages and GitHub; no extra provider requests are made by the watchdog. Snapshot/API failures fail closed.
+- S4: structured reason codes, snapshot age, safe run ID/queue age where applicable, bounded status codes. Monitor repeated suppression or unconfirmed dispatch in existing persisted Worker logs. No raw payloads, URLs, headers, credentials or exception text in logs. No new monitoring infrastructure or public endpoint.
+- S5: exception expires **December 10 at 00:00 EST (05:00 UTC)** (conservative start of assessment day) and becomes ineligible on any identity/state change. If terminal, normal eligibility may resume; if still stranded after expiry, fail closed and reassess. Retire exception code after incident resolution. No auto-cancel, delete or permanent allowlist.
+- S6: dedicated branch-only hosted Node fixtures; no provider probes or live dispatches; preserve production workflows, collector, Pages, freshness policy and source contracts. Exact candidate and rollback must be reviewed before release.
+
+## Residual risks — release gate
+This is a temporary availability workaround, not guaranteed exactly-once collection or a permanent solution to future GitHub queue corruption. GitHub concurrency serializes publishers but is not a deduplication contract. Existing stateless Worker cannot persist a reservation across isolates or fence an old workflow; duplicate delivery, a temporarily invisible/ambiguous POST, or a native/manual publisher racing the last inspection could cause an extra sequential collection. The original queued run could start after its last check. The 20-minute slots bound planned watchdog dispatch frequency, not total provider calls from all triggers. Strict cooldown and slot timing may skip a slot (40-minute gap or longer). No new persistent coordinator is authorized. G2/G3 production guarantees remain unproven; explicit risk acceptance or separately authorized coordination design is required before deployment. An unsuccessful/unknown response is never retried in the same invocation. A new isolate cannot know a preceding invisible POST. No claims of restored service until operational acceptance.
+
+## Release and rollback
+Read back main and the active Worker, cron, binding names and incident evidence; require exact candidate synthetic CI success and explicit deployment/risk authority. Source promotion to main is separately controlled because existing main push triggers can collect; do not open a PR or push main under preparation authority. Worker rollback target is exact version `ee86faff-a388-496f-831c-b7cffe411ed4`; verify availability and preserve cron and secret bindings. Rollback restores known suppression defect, not reliable collection. No automatic rollback or deployment during preparation. Review 24–48h publication cadence and provider request counts at December 10 assessment; no repeated live recovery dispatches during preparation.
+
+---
+
+## Historical M2c proposal (November 19, 2026; superseded operational state and policy)
+
 # M2c proposal — independent Nexus publication watchdog
 
 **Status:** Selected for deployment (owner approval). **Worker uploaded to Cloudflare on November 19, 2026 (EST); cron remains DISABLED and no GitHub dispatch secret is configured.** This is deployed code, not an active recovery scheduler.  
