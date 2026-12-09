@@ -12,7 +12,13 @@ const positive=n=>Number.isSafeInteger(n)&&n>0;
 const status=(reason,extra={})=>({reason,...extra});
 // ScheduledController supplies epoch milliseconds, not necessarily minute-aligned.
 const minute=at=>Math.floor(at/MIN)*MIN;
-const due=(slot,now)=>Number.isFinite(slot)&&[18,38,58].includes(new Date(slot).getUTCMinutes())&&now>=slot&&now-slot<=90000;
+export const ROTATION_CRON='*/3 * * * *';
+export const ROTATION_ANCHOR=Date.parse('2026-12-08T19:18:00Z');
+export const ROTATION_MS=21*MIN;
+export const GUARD_MS=20*MIN+28000;
+export const isRotationSlot=slot=>Number.isSafeInteger(slot)&&(slot-ROTATION_ANCHOR)%ROTATION_MS===0;
+const due=(slot,now)=>isRotationSlot(slot)&&now>=slot&&now-slot<=90000;
+const timing=(elapsed,guard=GUARD_MS)=>({elapsed_ms:elapsed,guard_ms:guard,margin_ms:elapsed-guard});
 function headers(token){return {Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Nexus-Watchdog/3',Authorization:'Bearer '+token}}
 function validRun(r,now){
  return positive(r?.id)&&positive(r.run_attempt)&&r.workflow_id===422950649&&r.head_branch==='main'&&/^[a-f0-9]{40}$/.test(r.head_sha??'')&&Number.isFinite(date(r.created_at))&&date(r.created_at)<=date(r.updated_at)&&date(r.updated_at)<=now+2*MIN&&
@@ -50,8 +56,11 @@ async function history(fetcher,h,now){
   const j=await request(fetcher,ROOT+'/runs/'+INCIDENT+'/attempts/1/jobs?per_page=1',{headers:h,cache:'no-store'});
   if(a.error||j.error||!validRun(a.data,now)||!sameRun(r,a.data)||j.data?.total_count!==0||!Array.isArray(j.data.jobs)||j.data.jobs.length!==0)return status('incident_unverified',{run_id:r.id});
  }
- if(recent.some(r=>now-date(r.created_at)<20*MIN||r.status==='completed'&&now-date(r.updated_at)<8*MIN))return status('publisher_cooldown');
- return status('eligible');
+ const creationAge=Math.min(...recent.map(r=>now-date(r.created_at)));
+ const completionAge=Math.min(...recent.filter(r=>r.status==='completed').map(r=>now-date(r.updated_at)));
+ if(creationAge<GUARD_MS)return status('publisher_cooldown',{guard_type:'creation',...timing(creationAge)});
+ if(completionAge<8*MIN)return status('publisher_cooldown',{guard_type:'completion',...timing(completionAge,8*MIN)});
+ return status('eligible',{guard_type:'creation',...timing(creationAge)});
 }
 async function inspect(fetcher,h,now){
  const s=await request(fetcher,SNAPSHOT+'?watchdog='+Math.floor(now/MIN),{headers:{Accept:'application/json','Cache-Control':'no-cache'},cache:'no-store'});
@@ -65,27 +74,38 @@ export function createScheduler(){
  let running=false,lastSlot=-Infinity,lastAttempt=-Infinity;
  return async function recover(env,scheduled,clock=Date.now,fetcher=fetch){
   const now=clock(),slot=minute(scheduled);
-  if(!Number.isFinite(scheduled)||scheduled>now||!due(slot,now))return status('outside_recovery_slot',{scheduled_minute:Number.isFinite(slot)?new Date(slot).getUTCMinutes():null});
-  if(running||slot<=lastSlot||now-lastAttempt<20*MIN)return status('local_hold');
+  const slotInfo={scheduled_slot_ms:Number.isFinite(slot)?slot:null,scheduled_offset_ms:Number.isFinite(scheduled)?scheduled-slot:null,invocation_offset_ms:Number.isFinite(slot)?now-slot:null};
+  const decision=(reason,extra={})=>status(reason,{...slotInfo,...extra});
+  if(!Number.isSafeInteger(scheduled)||scheduled>now||!due(slot,now))return decision('outside_recovery_slot');
+  if(running||slot<=lastSlot)return decision('local_hold',{guard_type:running?'inflight':'slot'});
+  if(now-lastAttempt<GUARD_MS)return decision('local_hold',{guard_type:'local',...timing(now-lastAttempt)});
   const token=env?.GITHUB_ACTIONS_TOKEN;
-  if(typeof token!=='string'||!token.trim())return status('secret_missing');
+  if(typeof token!=='string'||!token.trim())return decision('secret_missing');
   running=true;
   try{
    const h=headers(token);
+   let eligible;
    for(let i=0;i<2;i++){
-    const d=await inspect(fetcher,h,clock());
-    if(d.reason!=='eligible')return d;
+    const checkedAt=clock();
+    const d=await inspect(fetcher,h,checkedAt);
+    if(d.reason!=='eligible')return {...slotInfo,checked_at_ms:checkedAt,inspection:i+1,...d};
+    eligible={checked_at_ms:checkedAt,inspection:i+1,guard_type:d.guard_type,elapsed_ms:d.elapsed_ms,guard_ms:d.guard_ms,margin_ms:d.margin_ms};
    }
    const at=clock();
-   if(!due(slot,at)||at-lastAttempt<20*MIN)return status('local_hold');
+   if(!due(slot,at))return decision('local_hold',{guard_type:'slot_deadline'});
+   if(at-lastAttempt<GUARD_MS)return decision('local_hold',{guard_type:'local',...timing(at-lastAttempt)});
    lastSlot=slot;lastAttempt=at;
    const r=await request(fetcher,ROOT+'/workflows/publish.yml/dispatches',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({ref:'main'})},8000);
-   return r.code===200||r.code===204?status('dispatch_requested'):status('dispatch_unconfirmed',r);
+   return decision(r.code===200||r.code===204?'dispatch_requested':'dispatch_unconfirmed',{...eligible,dispatch_at_ms:at,...(r.code===200||r.code===204?{}:r)});
   }finally{running=false}
  };
 }
 const recover=createScheduler();
 export default {
- async scheduled(controller,env){console.log('Nexus watchdog: '+JSON.stringify(await recover(env,controller.scheduledTime)))},
+ async scheduled(controller,env){
+  // A mismatched schedule is not authorized to dispatch during migration.
+  if(controller.cron!==ROTATION_CRON){console.log('Nexus watchdog: '+JSON.stringify(status('schedule_mismatch')));return}
+  console.log('Nexus watchdog: '+JSON.stringify(await recover(env,controller.scheduledTime)));
+ },
  async fetch(){return new Response('Not found',{status:404,headers:{'Cache-Control':'no-store'}})}
 };

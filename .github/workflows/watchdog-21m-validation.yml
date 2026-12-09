@@ -1,0 +1,34 @@
+name: Nexus 21-minute recovery synthetic acceptance
+on:
+  push:
+    branches: ['prep-watchdog-21m-2026-12-09']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact isolated scope and Node synthetic fixtures
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "d372c47487f89fb49e443b9057efc62aa5721372"
+          git diff --name-only HEAD^ HEAD | grep -vE '^(ops/cloudflare/nexus-publish-watchdog.mjs|tests/watchdog-fixtures.mjs|docs/watchdog-21m-recovery.md|.github/workflows/watchdog-21m-validation.yml)$' > /tmp/unexpected || true
+          test ! -s /tmp/unexpected
+          node --check ops/cloudflare/nexus-publish-watchdog.mjs
+          node tests/watchdog_m2c.test.cjs
+      - name: Pinned Workers runtime, controlled synthetic outbound
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/cloudflare/workerd/releases/download/v1.20261207.1/workerd-linux-64.gz -o /tmp/workerd.gz
+          echo 'aab9bc1e95e505b7388606058af48f7889e5d2f23de1eefe2935b6d687388b22  /tmp/workerd.gz' | sha256sum -c -
+          gzip -dc /tmp/workerd.gz > /tmp/workerd
+          chmod 700 /tmp/workerd
+          /tmp/workerd --version
+          timeout --kill-after=5s 45s /tmp/workerd test ops/cloudflare/watchdog-runtime.capnp
