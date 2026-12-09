@@ -21,6 +21,7 @@ CAP = 1536
 SOURCES = ('cbp','cbsa','dwt','ontario511','ontario511_alerts','ontario511_road_conditions','ontario511_construction','cbsa_hours')
 STATES = ('fetched','cached','retained','failed','not_collected','not_configured','missing')
 OUTCOMES = ('ok','rate_limited','http_4xx','http_5xx','http_other','timeout','transport','invalid_payload','other')
+CBSA_REASONS = ('insufficient_structure','no_matching_crossing','invalid_timestamp','duplicate_conflict','mixed_rejections','other')
 CATEGORIES = ('standard','nexus','ready','commercial','fast')
 CHANGES = ('advanced','unchanged','regressed','coverage_changed','value_only','unknown')
 ART = re.compile(r'nexus-diagnostics-([0-9]{1,20})-([1-9][0-9]{0,5})')
@@ -82,6 +83,10 @@ def collection(v):
     cbsa=obj(v['sources'].get('cbsa')); path=cbsa.get('retrieval_path')
     if 'cbsa' in r['sources'] and isinstance(path,list) and len(path)<=2:
         r['sources']['cbsa']['retrieval_path']=[{'endpoint':enum(obj(x).get('endpoint'),('csv','html')),'transport':enum(obj(x).get('transport'),OUTCOMES),'normalization':enum(obj(x).get('normalization'),('not_attempted','ok','invalid_payload','other')),'duration_ms':count(obj(x).get('duration_ms'),600000),'fallback_reason':enum(obj(x).get('fallback_reason'),('transport_failure','normalization_failure'))} for x in path]
+        for raw, clean in zip(path,r['sources']['cbsa']['retrieval_path']):
+            reason=enum(obj(raw).get('normalization_reason'),CBSA_REASONS)
+            if reason and clean['endpoint'] in ('csv','html') and clean['transport']=='ok' and clean['normalization'] in ('invalid_payload','other'):
+                clean['normalization_reason']=reason
     return r if len(encode(r))<=SIDE else None
 def publication(v,c):
     v=obj(v)
@@ -95,6 +100,24 @@ def entry(c,p,attempt):
     if not c or not attempt: return None
     return {'attempt':attempt,'collection':c,'publication':publication(p,c)}
 def key(e): return (e['collection']['run_id'],e['attempt'])
+def enrich_collection(a,b):
+    # Only additive reason evidence, on otherwise identical sanitized records.
+    # Do not mutate input records; disagreements quarantine the entire attempt.
+    import copy
+    a,b=copy.deepcopy(a),copy.deepcopy(b)
+    ap=obj(a.get('sources',{}).get('cbsa')).get('retrieval_path',[])
+    bp=obj(b.get('sources',{}).get('cbsa')).get('retrieval_path',[])
+    if len(ap)!=len(bp): return None
+    for x,y in zip(ap,bp):
+        ar=x.get('normalization_reason'); br=y.get('normalization_reason')
+        if ar and br and ar!=br: return None
+        if ar or br: x['normalization_reason']=y['normalization_reason']=ar or br
+    return a if a==b else None
+
+def missing_reason(e):
+    return any(x.get('transport')=='ok' and x.get('normalization') in ('invalid_payload','other') and not x.get('normalization_reason')
+               for x in obj(e['collection']['sources'].get('cbsa')).get('retrieval_path',[]))
+
 def merge(rows,now):
     earliest=now-timedelta(days=7); m={}; conflicts=set()
     for raw in rows:
@@ -102,9 +125,12 @@ def merge(rows,now):
         if not e or not earliest<=dt(e['collection']['assembled_at'])<=now: continue
         k=key(e); old=m.get(k)
         if k in conflicts: continue
-        if old and (old['collection']!=e['collection'] or old['publication'] and e['publication'] and old['publication']!=e['publication']):
-            m.pop(k); conflicts.add(k)
-        elif not old or e['publication']: m[k]=e
+        if old:
+            combined=enrich_collection(old['collection'],e['collection'])
+            if combined is None or old['publication'] and e['publication'] and old['publication']!=e['publication']:
+                m.pop(k); conflicts.add(k)
+            else: m[k]={'attempt':e['attempt'],'collection':combined,'publication':old['publication'] or e['publication']}
+        else: m[k]=e
     return sorted(m.values(),key=lambda x:(x['collection']['assembled_at'],key(x))),len(conflicts)
 def pack(rows,now,status,page):
     rows,conflicts=merge(rows,now); total=len(rows); rows=rows[-CAP:]
@@ -160,7 +186,7 @@ def build(now,run,attempt,local):
                 if not m or a.get('expired') is not False or not count(a.get('size_in_bytes'),65536) or not count(a.get('id'),10**15): continue
                 k=(m[1],int(m[2]))
                 created=stamp(a.get('created_at'))
-                if not created or dt(created)<now-timedelta(days=7) or k in seen or k in known and known[k]['publication']: continue
+                if not created or dt(created)<now-timedelta(days=7) or k in seen or k in known and known[k]['publication'] and (idx==1 or not missing_reason(known[k])): continue
                 seen.add(k); downloads+=1
                 try:
                     e=archive(api('/repos/'+REPO+'/actions/artifacts/'+str(a['id'])+'/zip',65536),*k)

@@ -44,3 +44,31 @@ class History(unittest.TestCase):
                 f=json.loads(h.build(NOW,'9',1,p));self.assertEqual(api.call_count,2);self.assertEqual(len(f['entries']),1);self.assertIsNone(f['entries'][0]['publication'])
             with patch.object(h,'public_read',return_value=h.encode(f)),patch.object(h,'api',side_effect=OSError):
                 g=json.loads(h.build(NOW,'9',1,p));self.assertEqual(len(g['entries']),1);self.assertEqual(g['recovery'],'partial')
+
+    def test_reason_allowlist_and_additive_recovery(self):
+        c=row(); c['sources']['cbsa']={'state':'fetched','retrieval_path':[{'endpoint':'csv','transport':'ok','normalization':'invalid_payload','fallback_reason':'normalization_failure','duration_ms':4}]}
+        old=h.entry(c,pub(c),1)
+        c['sources']['cbsa']['retrieval_path'][0]['normalization_reason']='invalid_timestamp'
+        rich=h.entry(c,None,1)
+        for inputs in ([old,rich],[rich,old]):
+            rows,n=h.merge(inputs,NOW)
+            self.assertEqual(n,0); self.assertEqual(len(rows),1)
+            self.assertTrue(rows[0]['publication']['verified'])
+            self.assertEqual(rows[0]['collection']['sources']['cbsa']['retrieval_path'][0]['normalization_reason'],'invalid_timestamp')
+        self.assertTrue(h.missing_reason(old)); self.assertFalse(h.missing_reason(rich))
+        c['sources']['cbsa']['retrieval_path'][0]['normalization_reason']='duplicate_conflict'
+        self.assertEqual(h.merge([rich,h.entry(c,None,1)],NOW)[1],1)
+        c['sources']['cbsa']['retrieval_path'][0]['normalization_reason']='PRIVATE'
+        self.assertNotIn(b'PRIVATE',h.encode(h.entry(c,None,1)))
+        c['sources']['cbsa']['retrieval_path'][0].update(normalization='ok',normalization_reason='invalid_timestamp')
+        self.assertNotIn(b'normalization_reason',h.encode(h.entry(c,None,1)))
+    def test_archived_reason_exact_identity(self):
+        c=row(); c['sources']['cbsa']={'state':'fetched','retrieval_path':[{'endpoint':'csv','transport':'ok','normalization':'invalid_payload','duration_ms':4,'fallback_reason':'normalization_failure'}]}
+        old=h.entry(c,pub(c),1)
+        c['sources']['cbsa']['retrieval_path'][0]['normalization_reason']='mixed_rejections'
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,'w') as z:z.writestr('nexus-collection-diagnostics.json',h.encode(c))
+        recovered=h.archive(buf.getvalue(),'1',1)
+        self.assertEqual(h.merge([old,recovered],NOW)[0][0]['collection']['sources']['cbsa']['retrieval_path'][0]['normalization_reason'],'mixed_rejections')
+        self.assertEqual(len(h.merge([old,h.archive(buf.getvalue(),'1',2)],NOW)[0]),2)
+        self.assertIsNone(h.archive(buf.getvalue(),'2',1))
