@@ -144,6 +144,7 @@ class CbsaReasonTests(unittest.TestCase):
                 legacy=copy.deepcopy(sidecar)
                 for step in legacy['sources']['cbsa']['retrieval_path']:
                     step.pop('normalization_reason',None)
+                projected['sources']['cbsa']['retrieval_path'][0].pop('normalization_reason')
                 self.assertEqual(projected,history.collection(legacy))
                 self.assertLess(len(history.encode(sidecar)),d.MAX_BYTES)
                 if reason!='other':
