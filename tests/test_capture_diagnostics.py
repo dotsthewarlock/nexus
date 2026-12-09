@@ -140,7 +140,7 @@ class CbsaReasonTests(unittest.TestCase):
                 self.assertNotIn('PRIVATE',json.dumps(sidecar))
                 projected=history.collection(sidecar)
                 self.assertIsNotNone(projected)
-                self.assertNotIn('normalization_reason',json.dumps(projected))
+                self.assertEqual(projected['sources']['cbsa']['retrieval_path'][0]['normalization_reason'],reason)
                 legacy=copy.deepcopy(sidecar)
                 for step in legacy['sources']['cbsa']['retrieval_path']:
                     step.pop('normalization_reason',None)
