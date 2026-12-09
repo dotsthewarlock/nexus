@@ -1,0 +1,42 @@
+name: Nexus phase diversity synthetic acceptance
+on:
+  push:
+    branches: ['prep-phase-diversity-2026-12-09']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Exact scope and synthetic phase model checks
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 71192058f3264fec41a927af5f426c381b1ea744 HEAD
+          git diff --name-only 71192058f3264fec41a927af5f426c381b1ea744 HEAD | grep -vE '^(scripts/phase_experiment.py|tests/test_phase_experiment.py|tests/phase-watchdog-compat.mjs|docs/phase-diversity-experiment.md|.github/workflows/phase-diversity-validation.yml)$' > /tmp/phase-unexpected || true
+          test ! -s /tmp/phase-unexpected
+          python -m unittest discover -s tests -p test_phase_experiment.py -v
+          python scripts/phase_experiment.py --schedule > /tmp/phase-plan.json
+      - name: Exact recovery preparation compatibility
+        run: |
+          mkdir -p /tmp/phase-recovery/ops/cloudflare /tmp/phase-recovery/tests
+          git show d372c47487f89fb49e443b9057efc62aa5721372:ops/cloudflare/nexus-publish-watchdog.mjs > /tmp/phase-recovery/ops/cloudflare/nexus-publish-watchdog.mjs
+          git show d372c47487f89fb49e443b9057efc62aa5721372:tests/watchdog-fixtures.mjs > /tmp/phase-recovery/tests/watchdog-fixtures.mjs
+          node --input-type=module -e "import {exercise} from '/tmp/phase-recovery/tests/watchdog-fixtures.mjs'; await exercise()"
+          node tests/phase-watchdog-compat.mjs /tmp/phase-recovery/ops/cloudflare/nexus-publish-watchdog.mjs /tmp/phase-plan.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: phase-diversity-synthetic-plan
+          path: /tmp/phase-plan.json
+          if-no-files-found: ignore
