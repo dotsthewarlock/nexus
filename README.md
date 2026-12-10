@@ -4,9 +4,9 @@
 
 ## Operation and development
 
-The existing GitHub publisher serializes collection and publication; the optional Cloudflare backup requests overdue refresh. [policy.json](policy.json) is the authoritative candidate timing/cache configuration. No provider calls from browsers or the backup Worker. Read the current contract before historical docs. Native scheduling is best effort; no guaranteed agency freshness or publication SLA.
+The existing GitHub publisher serializes collection and publication. In ordinary mode Cloudflare is an overdue backup; in separately authorized phase mode its one-minute check implements the continuous absolute-UTC 11-minute rotation, and native GitHub becomes overdue-only fallback. [policy.json](policy.json) is the authoritative candidate timing/cache configuration. No provider calls from browsers or the backup Worker. Read the current contract before historical docs. Native scheduling is best effort; no guaranteed agency freshness or publication SLA.
 
-Provider adapters and existing normalized snapshot/diagnostic schemas remain compatible. CBSA HTML-first with bounded CSV fallback, CBP and DWT primary guards and optional Ontario 511 credential handling are retained. Public diagnostic history is bounded to seven days; existing snapshot/diagnostic archives retain their established bounds. Capture Lab consumes evidence separately; phase discovery remains inactive.
+Provider adapters and existing normalized snapshot/diagnostic schemas remain compatible. CBSA HTML-first with bounded CSV fallback, CBP and DWT primary guards and optional Ontario 511 credential handling are retained. Public diagnostic history is bounded to seven days; existing snapshot/diagnostic archives retain their established bounds. Capture Lab consumes evidence separately; phase discovery remains inactive (G8 HOLD). P0 is reliable phase collection, P1 is AI-first consolidation.
 
 Use existing hosted synthetic regression and exact-candidate acceptance; no live provider validation probes without separate authorization. See the development contract and checkpoint for module map, release gates and rollback. Existing public routes and camera diagnostic pages remain available.
 

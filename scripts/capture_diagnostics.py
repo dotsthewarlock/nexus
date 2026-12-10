@@ -142,6 +142,10 @@ def record(data, previous=None, capture=None, model=None):
            'configured_interval_minutes':bounded(c.get('configured_interval_minutes'),1440),
            'previous_snapshot_at':stamp(c.get('previous_snapshot_at')),
            'publication_gap_minutes':minutes(c.get('previous_snapshot_at'),data['generated_at']), 'sources':{}}
+    if c.get('phase_request') in ('rotation','recovery','fallback'):
+        out['phase_request']=c['phase_request']
+        if c.get('phase_request')=='rotation' and stamp(c.get('phase_slot_at')):
+            out['phase_slot_at']=stamp(c['phase_slot_at'])
     curr, prev = observations(data), observations(previous)
     for name in SOURCES:
         src = data.get('sources', {}).get(name, {})
@@ -150,7 +154,7 @@ def record(data, previous=None, capture=None, model=None):
         row = {'state':state,'retrieved_at':stamp(src.get('retrieved_at')),'last_success_at':stamp(src.get('last_success_at')),
                'coverage':bounded(src.get('coverage'),10000),'min_check_minutes':source_policy.MIN_CHECK_INTERVAL_MINUTES[name],
                'attempts':attempts,'request_count':len(attempts) if capture else None,
-               'decision':'cache_guard' if state=='cached' else 'existing_fetch_path' if state in ('fetched','failed','retained') else 'not_collected'}
+               'decision':'policy_deferred' if src.get('policy_deferred') is True else 'cache_guard' if state=='cached' else 'existing_fetch_path' if state in ('fetched','failed','retained') else 'not_collected'}
         if name == 'cbsa' and capture and capture.cbsa_path:
             row['retrieval_path'] = [dict(step) for step in capture.cbsa_path]
         if state in ('failed','retained'):

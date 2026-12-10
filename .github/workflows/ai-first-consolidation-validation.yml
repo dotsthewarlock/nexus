@@ -23,12 +23,14 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor fcaac36560b7e38744b16c91e89a6e9d61248be0 HEAD
-          git diff --name-only fcaac36560b7e38744b16c91e89a6e9d61248be0 HEAD | grep -vE '^(AGENTS.md|CHECKPOINT.md|README.md|DECISIONS_AND_BACKLOG.md|policy.json|pilot/CHECKPOINT.md|docs/watchdog-incident-recovery.md|ops/cloudflare/(README.md|nexus-publish-watchdog.mjs|watchdog-runtime.mjs|watchdog-runtime-fixture.mjs)|scripts/(collection_policy.py|collection_admission.py|source_policy.py|observation_contract.py|fetch_live.py)|tests/(watchdog-fixtures.mjs|watchdog_m2c.test.cjs|test_collection_admission.py)|.github/workflows/(publish.yml|tests.yml|ai-first-consolidation-validation.yml))$' > /tmp/unexpected || true
+          git diff --name-only fcaac36560b7e38744b16c91e89a6e9d61248be0 HEAD | grep -vE '^(AGENTS.md|CHECKPOINT.md|README.md|DECISIONS_AND_BACKLOG.md|policy.json|pilot/CHECKPOINT.md|docs/watchdog-incident-recovery.md|ops/cloudflare/(README.md|nexus-publish-watchdog.mjs|watchdog-runtime.mjs|watchdog-runtime-fixture.mjs)|scripts/(collection_policy.py|collection_admission.py|collection_budget.py|source_policy.py|observation_contract.py|fetch_live.py|validate_snapshot.py|capture_diagnostics.py|capture_history.py)|tests/(watchdog-fixtures.mjs|watchdog_m2c.test.cjs|test_collection_admission.py|test_phase_policy.py|test_capture_diagnostics.py)|.github/workflows/(publish.yml|tests.yml|ai-first-consolidation-validation.yml))$' > /tmp/unexpected || true
           test ! -s /tmp/unexpected
           python -m compileall -q scripts
           node --check ops/cloudflare/nexus-publish-watchdog.mjs
           python -m unittest discover -s tests -p 'test_collection_admission.py' -v
+          python -m unittest discover -s tests -p 'test_phase_policy.py' -v
           node tests/watchdog_m2c.test.cjs
+          python scripts/fetch_live.py --help >/dev/null
       - name: Synthetic collector and evidence regression
         run: |
           python -m unittest discover -s tests -v

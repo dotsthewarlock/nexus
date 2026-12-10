@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      phase_request:
+        description: 'Optional scheduler request kind (rotation or recovery)'
+        required: false
+        type: string
+      phase_slot:
+        description: 'Optional UTC rotation slot in epoch milliseconds'
+        required: false
+        type: string
   schedule:
     # Stagger away from minute 0 to reduce GitHub's high-load schedule delays.
     # Actual execution remains best-effort, not a freshness guarantee.
@@ -42,8 +51,12 @@ jobs:
             -o /tmp/nexus-previous.json || echo 'No trusted previous snapshot available'
       - name: Shared collection admission
         id: admission
+        timeout-minutes: 3
         env:
           GH_TOKEN: ${{ github.token }}
+          NEXUS_PHASE_REQUEST: ${{ github.event.inputs.phase_request }}
+          NEXUS_PHASE_SLOT: ${{ github.event.inputs.phase_slot }}
+          NEXUS_ONTARIO_CONFIGURED: ${{ secrets.ONTARIO_511_API_KEY != '' }}
         run: python scripts/collection_admission.py plan
       - name: Reserve collection before provider access
         id: reservation
@@ -53,7 +66,7 @@ jobs:
           name: nexus-collection-admission-v1
           path: /tmp/nexus-admission.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 2
           overwrite: false
       - name: Collect official data
         if: steps.admission.outputs.admitted == 'true'
@@ -64,7 +77,7 @@ jobs:
           ONTARIO_511_API_KEY: ${{ secrets.ONTARIO_511_API_KEY }}
         run: |
           python scripts/collection_admission.py verify
-          python scripts/fetch_live.py --output data/live.json --previous /tmp/nexus-previous.json --diagnostics /tmp/nexus-collection-diagnostics.json
+          python scripts/fetch_live.py --output data/live.json --previous /tmp/nexus-previous.json --diagnostics /tmp/nexus-collection-diagnostics.json --reservation /tmp/nexus-admission.json
       - name: Validate published snapshot schema
         if: steps.admission.outputs.admitted == 'true'
         run: python scripts/validate_snapshot.py data/live.json

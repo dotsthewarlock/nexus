@@ -10,15 +10,31 @@ const positive=n=>Number.isSafeInteger(n)&&n>0;
 const status=(reason,extra={})=>({reason,...extra});
 // Non-secret binding is the exact repository policy.json.
 const minute=at=>Math.floor(at/MIN)*MIN;
+export const isPhaseSlot=(slot,target)=>Number.isSafeInteger(slot)&&slot>=0&&slot%MIN===0&&(slot/MIN)%target===0;
 export function readPolicy(value){
  let p;try{p=typeof value==='string'?JSON.parse(value):null}catch{return null}
- const c=p?.collection,w=p?.watchdog;
+ const c=p?.collection,w=p?.watchdog,d=p?.phase_discovery;
  const int=(n,lo,hi)=>Number.isSafeInteger(n)&&n>=lo&&n<=hi;
  if(p?.schema!=='nexus-collection-policy-v1'||![c?.minimum_minutes,c?.target_minutes,c?.overdue_minutes].every(n=>int(n,5,60))||
     c.minimum_minutes>c.target_minutes||c.target_minutes>c.overdue_minutes||typeof w?.enabled!=='boolean'||
     !int(w.check_minutes,1,60)||60%w.check_minutes||w.check_minutes>c.minimum_minutes||
-    p?.phase_discovery?.enabled!==false||p.phase_discovery.rolling_attempt_limits!==null)return null;
- return {enabled:w.enabled,minimum:c.minimum_minutes*MIN,overdue:c.overdue_minutes*MIN,
+    typeof d?.enabled!=='boolean'||typeof d.stop_latched!=='boolean'||![7,14].includes(d.trial_days))return null;
+ let start=null,end=null;
+ if(d.enabled){
+  const names=['cbp','cbsa','dwt','ontario511','ontario511_alerts','ontario511_road_conditions','ontario511_construction','cbsa_hours'];
+  const limits=d.rolling_attempt_limits,s=p.sources;
+  const gcd=(a,b)=>b?gcd(b,a%b):a;
+  const utc=v=>typeof v==='string'&&v.endsWith('Z')?date(v):NaN;
+  start=utc(d.trial_start);const since=utc(d.ledger_since);
+  if(!w.enabled||w.check_minutes!==1||gcd(c.target_minutes,60)!==1||c.target_minutes<=c.minimum_minutes||
+     !Number.isFinite(start)||!Number.isFinite(since)||start-since<(1440+6)*MIN||
+     !limits||Object.keys(limits).length!==names.length||!s||Object.keys(s).length!==names.length||
+     names.some(k=>!int(s[k]?.cache_minutes,1,1440)||!int(s[k]?.max_attempts_per_collection,1,k==='cbsa'?2:1)||
+       !int(limits[k],0,Math.min(Math.ceil(1440/c.target_minutes)+1,Math.ceil(1440/s[k].cache_minutes)+1)*s[k].max_attempts_per_collection)))return null;
+  end=start+d.trial_days*1440*MIN;
+ }else if(d.rolling_attempt_limits!==null||d.ledger_since!==null||d.trial_start!==null||d.stop_latched)return null;
+ return {enabled:w.enabled,minimum:c.minimum_minutes*MIN,overdue:c.overdue_minutes*MIN,target:c.target_minutes,
+         phase:d.enabled,stop:d.stop_latched,start,end,
          cron:w.check_minutes===1?'* * * * *':'*/'+w.check_minutes+' * * * *'};
 }
 function headers(token){return {Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Nexus-Watchdog/3',Authorization:'Bearer '+token}}
@@ -102,13 +118,16 @@ async function history(fetcher,h,now,policy,snapshotRun){
  if(retry)return status('dispatch_retry_guard',{run_id:retry.raw.id,remaining_ms:policy.minimum-(now-retry.created)});
  return status('eligible',{stranded_verified:active.length});
 }
-async function inspect(fetcher,h,now,policy){
+async function inspect(fetcher,h,now,policy,slot){
  const s=await request(fetcher,SNAPSHOT+'?watchdog='+Math.floor(now/MIN),{headers:{Accept:'application/json','Cache-Control':'no-cache'},cache:'no-store'});
  const at=date(s.data?.generated_at),valid=!s.error&&s.data?.schema==='nexus-live-v2'&&Number.isFinite(at)&&at<=now+2*MIN;
- if(valid&&now-at<policy.overdue)return status('recent_public_snapshot',{age_ms:now-at});
+ const phase=policy.phase&&!policy.stop&&now>=policy.start&&now<policy.end&&isPhaseSlot(slot,policy.target);
+ const threshold=phase?policy.minimum:policy.overdue;
+ if(valid&&now-at<threshold)return status('recent_public_snapshot',{age_ms:now-at});
+ const kind=phase&&valid&&now-at<policy.overdue?'rotation':'recovery';
  const id=s.data?.collection?.run_id;
  const d=await history(fetcher,h,now,policy,valid&&typeof id==='string'&&/^[1-9][0-9]{0,19}$/.test(id)?id:null);
- return {...d,snapshot_state:valid?'overdue':'unavailable'};
+ return {...d,dispatch_kind:kind,snapshot_state:valid?(now-at>=policy.overdue?'overdue':'rotation_due'):'unavailable'};
 }
 export function createScheduler(){
  let running=false,lastSlot=-Infinity,lastAttempt=-Infinity;
@@ -118,6 +137,7 @@ export function createScheduler(){
   const decision=(reason,extra={})=>status(reason,{...info,...extra});
   if(!policy)return decision('policy_invalid');
   if(!policy.enabled)return decision('watchdog_disabled');
+  if(policy.phase&&policy.stop)return decision('phase_stop_latched');
   if(!Number.isSafeInteger(scheduled)||scheduled>now||now-scheduled>90000)return decision('stale_schedule');
   if(running||slot<=lastSlot||now-lastAttempt<policy.minimum)return decision('local_hold');
   const token=env?.GITHUB_ACTIONS_TOKEN;
@@ -126,15 +146,17 @@ export function createScheduler(){
   try{
    const h=headers(token);let proof;
    for(let i=0;i<2;i++){
-    const checkedAt=clock(),d=await inspect(fetcher,h,checkedAt,policy);
+    const checkedAt=clock(),d=await inspect(fetcher,h,checkedAt,policy,slot);
     if(d.reason!=='eligible')return {...info,inspection:i+1,...d};
     proof=d;
    }
    const at=clock();
    if(at-scheduled>90000||at-lastAttempt<policy.minimum)return decision('local_hold');
    lastSlot=slot;lastAttempt=at;
-   const r=await request(fetcher,ROOT+'/workflows/publish.yml/dispatches',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({ref:'main'})},8000);
-   return decision(r.code===200||r.code===204?'dispatch_requested':'dispatch_unconfirmed',{inspection:2,stranded_verified:proof.stranded_verified,snapshot_state:proof.snapshot_state,dispatch_at_ms:at,...(r.code===200||r.code===204?{}:r)});
+   const body={ref:'main'};
+   if(policy.phase)body.inputs={phase_request:proof.dispatch_kind,phase_slot:proof.dispatch_kind==='rotation'?String(slot):''};
+   const r=await request(fetcher,ROOT+'/workflows/publish.yml/dispatches',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify(body)},8000);
+   return decision(r.code===200||r.code===204?'dispatch_requested':'dispatch_unconfirmed',{inspection:2,stranded_verified:proof.stranded_verified,snapshot_state:proof.snapshot_state,dispatch_kind:proof.dispatch_kind,dispatch_at_ms:at,...(r.code===200||r.code===204?{}:r)});
   }finally{running=false}
  };
 }

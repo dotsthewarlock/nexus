@@ -47,6 +47,10 @@
   },
   "phase_discovery": {
     "enabled": false,
-    "rolling_attempt_limits": null
+    "rolling_attempt_limits": null,
+    "ledger_since": null,
+    "trial_start": null,
+    "trial_days": 7,
+    "stop_latched": false
   }
 }

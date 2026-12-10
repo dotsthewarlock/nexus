@@ -78,6 +78,10 @@ def collection(v):
        'duration_ms':count(v.get('duration_ms'),600000),'configured_interval_minutes':count(v.get('configured_interval_minutes'),1440)}
     if not r['run_id'] or not r['assembled_at'] or not r['revision'] or not isinstance(v.get('sources'),dict): return None
     if r['previous_snapshot_at'] and r['previous_snapshot_at']>=r['assembled_at'] or r['started_at'] and r['started_at']>r['assembled_at']: return None
+    if v.get('phase_request') in ('rotation','recovery','fallback'):
+        r['phase_request']=v['phase_request']
+        if v['phase_request']=='rotation' and stamp(v.get('phase_slot_at')):
+            r['phase_slot_at']=stamp(v['phase_slot_at'])
     r['publication_gap_minutes']=num(v.get('publication_gap_minutes'))
     r['sources']={k:source(v['sources'][k]) for k in SOURCES if isinstance(v['sources'].get(k),dict)}
     cbsa=obj(v['sources'].get('cbsa')); path=cbsa.get('retrieval_path')

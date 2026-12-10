@@ -1,6 +1,6 @@
-import {createScheduler,readPolicy,default as worker} from '../ops/cloudflare/nexus-publish-watchdog.mjs';
+import {createScheduler,readPolicy,isPhaseSlot,default as worker} from '../ops/cloudflare/nexus-publish-watchdog.mjs';
 const MIN=60000,NOW=Date.parse('2026-12-10T18:00:50Z');
-export const fixturePolicy=JSON.stringify({schema:'nexus-collection-policy-v1',collection:{minimum_minutes:6,target_minutes:11,overdue_minutes:12},watchdog:{enabled:true,check_minutes:1},phase_discovery:{enabled:false,rolling_attempt_limits:null}});
+export const fixturePolicy=JSON.stringify({schema:'nexus-collection-policy-v1',collection:{minimum_minutes:6,target_minutes:11,overdue_minutes:12},watchdog:{enabled:true,check_minutes:1},phase_discovery:{enabled:false,rolling_attempt_limits:null,ledger_since:null,trial_start:null,trial_days:7,stop_latched:false}});
 const old={id:47899952836,run_attempt:1,workflow_id:422950649,head_branch:'main',head_sha:'71192058f3264fec41a927af5f426c381b1ea744',event:'workflow_dispatch',status:'queued',conclusion:null,created_at:'2026-12-07T19:18:09Z',updated_at:'2026-12-07T19:18:09Z'};
 const success={...old,id:999,status:'completed',conclusion:'success',created_at:new Date(NOW-80*MIN).toISOString(),updated_at:new Date(NOW-79*MIN).toISOString()};
 const skip={...success,id:998,event:'push',conclusion:'skipped',created_at:new Date(NOW-2*MIN).toISOString(),updated_at:new Date(NOW-2*MIN).toISOString()};
@@ -70,4 +70,60 @@ export async function exercise(raw=fixturePolicy){
  expect(readPolicy(JSON.stringify(config)).cron,'*/2 * * * *');
  expect((await worker.fetch()).status,404);
  console.log('PASS configurable timing, 12-minute exact boundary, skipped push, unavailable snapshot, generic stranded proof, second-inspection revocation, no-provider routing and bounded requests');
+}
+
+export async function phaseExercise(raw){
+ const p=JSON.parse(raw);
+ // Limits here are synthetic, not production authority or agency quotas.
+ const sourceCache={cbp:9,cbsa:9,dwt:9,ontario511:10,ontario511_alerts:10,ontario511_road_conditions:30,ontario511_construction:60,cbsa_hours:1440};
+ p.sources=Object.fromEntries(Object.entries(sourceCache).map(([k,cache_minutes])=>[k,{cache_minutes,max_attempts_per_collection:k==='cbsa'?2:1}]));
+ const first=Math.ceil(Date.parse('2026-12-10T00:00:00Z')/(11*MIN))*11*MIN;
+ p.phase_discovery={enabled:true,ledger_since:new Date(first-2*1440*MIN).toISOString(),trial_start:new Date(first).toISOString(),trial_days:7,stop_latched:false,
+ rolling_attempt_limits:Object.fromEntries(Object.entries(p.sources).map(([k,v])=>[k,Math.min(132,Math.ceil(1440/v.cache_minutes)+1)*v.max_attempts_per_collection]))};
+ const active=JSON.stringify(p),env={NEXUS_POLICY:active,GITHUB_ACTIONS_TOKEN:'synthetic'};
+ if(!readPolicy(active)?.phase)throw Error('active synthetic policy rejected');
+ let offsets=new Set(),slots=[];
+ for(let t=first;t<first+7*1440*MIN;t+=MIN)if(isPhaseSlot(t,11)){slots.push(t);offsets.add(new Date(t).getUTCMinutes())}
+ expect(slots.length,917);expect(offsets.size,60);
+ for(let i=1;i<slots.length;i++)expect(slots[i]-slots[i-1],11*MIN);
+ // Execute the real scheduler for a full day; publisher snapshot appears after
+ // an admitted request, preserving actual clock and realistic runner latency.
+ let last=first-10*MIN,requests=[],calls=0,now=first;
+ const scheduler=createScheduler();
+ const fetcher=async req=>{
+  calls++;const u=new URL(req.url);
+  if(u.hostname==='dotsthewarlock.github.io')return json({schema:'nexus-live-v2',generated_at:new Date(last).toISOString(),collection:{run_id:'999'}});
+  if(u.hostname!=='api.github.com')throw Error('provider access');
+  if(req.method==='POST'){
+   const body=await req.json();expect(body.ref,'main');expect(body.inputs.phase_request,'rotation');
+   const slot=Number(body.inputs.phase_slot);expect(isPhaseSlot(slot,11),true);
+   requests.push(slot);last=now+20000;return new Response(null,{status:204});
+  }
+  const prior={...success,created_at:new Date(now-30*MIN).toISOString(),updated_at:new Date(now-29*MIN).toISOString()};
+  const rows=u.searchParams.has('status')?[]:[prior];
+  return json({total_count:rows.length,workflow_runs:rows});
+ };
+ for(let t=first;t<first+1440*MIN;t+=MIN){
+  now=t+50000;const before=calls;
+  const result=await scheduler(env,t+49000,()=>now,fetcher);
+  if(isPhaseSlot(t,11))expect(result.reason,'dispatch_requested');
+  else expect(['recent_public_snapshot','local_hold'].includes(result.reason),true);
+  if(calls-before>50)throw Error('subrequest ceiling');
+ }
+ expect(requests.length,131);expect(new Set(requests.map(t=>new Date(t).getUTCMinutes())).size,60);
+ // A missed slot is recovered on the first overdue check, not on the next rotation.
+ const at=first+13*MIN,posts=[];
+ const recover=async req=>{
+  const u=new URL(req.url);
+  if(u.hostname==='dotsthewarlock.github.io')return json({schema:'nexus-live-v2',generated_at:new Date(at-12*MIN).toISOString()});
+  if(req.method==='POST'){posts.push(await req.json());return new Response(null,{status:204});}
+  const rows=u.searchParams.has('status')?[]:[{...success,created_at:new Date(at-30*MIN).toISOString(),updated_at:new Date(at-29*MIN).toISOString()}];
+  return json({total_count:rows.length,workflow_runs:rows});
+ };
+ const res=await createScheduler()(env,at,()=>at,recover);expect(res.reason,'dispatch_requested');expect(posts[0].inputs.phase_request,'recovery');expect(posts[0].inputs.phase_slot,'');
+ let blocked=JSON.parse(active);blocked.phase_discovery.stop_latched=true;
+ expect((await createScheduler()({...env,NEXUS_POLICY:JSON.stringify(blocked)},at,()=>at,async()=>{throw Error('latched network')})).reason,'phase_stop_latched');
+ blocked.phase_discovery.stop_latched=false;blocked.phase_discovery.rolling_attempt_limits=null;
+ expect(readPolicy(JSON.stringify(blocked)),null);
+ console.log('PASS 917 continuous weekly slots, all 60 UTC minute offsets, 131 executed synthetic daily dispatches, overdue off-slot recovery, stop latch and unknown caps');
 }

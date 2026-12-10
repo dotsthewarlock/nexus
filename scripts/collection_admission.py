@@ -12,9 +12,11 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 try:
-    from scripts.collection_policy import COLLECTION
+    from scripts.collection_policy import COLLECTION, POLICY
+    from scripts import collection_budget
 except ModuleNotFoundError:
-    from collection_policy import COLLECTION
+    from collection_policy import COLLECTION, POLICY
+    import collection_budget
 
 NAME='nexus-collection-admission-v1'
 REPO='dotsthewarlock/nexus'
@@ -131,24 +133,49 @@ def legacy_bridge(now,run_id,get=api):
             return 'minimum_interval'
     return 'admitted'
 
-def prior_clock(path):
+def prior_snapshot(path):
     try:
         from scripts.fetch_live import validated_previous
     except ModuleNotFoundError:
         from fetch_live import validated_previous
     try:
         p=validated_previous(json.loads(Path(path).read_text(encoding='utf-8')))
-        return stamp(p['generated_at']) if p else None
+        return p
     except (OSError,ValueError,TypeError,KeyError):
         return None
 
-def plan(previous,marker,output,run_id,now,get=api):
+def plan(previous,marker,output,run_id,now,get=api,load=collection_budget.archive):
     rows=reservation_list(get)
-    reason=decision(rows,now,run_id,lambda rid:last_collection(rid,get,require_first_attempt=True),prior_clock(previous))
+    prior=prior_snapshot(previous)
+    at=stamp(prior['generated_at']) if prior else None
+    reason=collection_budget.phase_admission(POLICY,now,at,os.environ.get('GITHUB_EVENT_NAME',''),
+        os.environ.get('NEXUS_PHASE_REQUEST',''),os.environ.get('NEXUS_PHASE_SLOT',''))
+    effective_kind=reason if reason in ('rotation','recovery') else ''
+    if effective_kind: reason='eligible'
+    if POLICY['phase_discovery']['enabled'] and os.environ.get('GITHUB_RUN_ATTEMPT')!='1':
+        reason='phase_rerun_blocked'
+    if reason=='eligible':
+        reason=decision(rows,now,run_id,lambda rid:last_collection(rid,get,require_first_attempt=True),at)
     if reason=='admitted' and not any(not r['expired'] for r in rows):
         reason=legacy_bridge(now,run_id,get)
     if reason=='admitted':
-        Path(marker).write_text(json.dumps({'schema':NAME,'run_id':run_id,'attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'revision':os.environ['GITHUB_SHA'],'created_at':now.isoformat()})+'\n',encoding='utf-8')
+        phase=POLICY['phase_discovery']['enabled']
+        history,coverage,last=collection_budget.journal(rows,now,strict=phase,load=load)
+        streak=credits=last_credit=0
+        if phase:
+            health=collection_budget.prior_phase_health(last,get,collection_budget.outcome_archive,lambda rid:last_collection(rid,get,require_first_attempt=True),POLICY,now)
+            if isinstance(health,str): reason=health
+            else: streak,credits,last_credit=health['streak'],health['credits'],health['last_credit']
+        prospective=collection_budget.due_sources(prior,now,os.environ.get('NEXUS_ONTARIO_CONFIGURED')=='true')
+        attempts=collection_budget.reserve(prospective,history,now,POLICY,lambda rid:last_collection(rid,get,require_first_attempt=True))
+        # A cache-only publication is not a phase collection.
+        if reason=='admitted' and not any(attempts.values()):
+            reason='no_eligible_sources'
+        if reason=='admitted':
+            Path(marker).write_text(json.dumps({'schema':NAME,'run_id':run_id,'attempt':int(os.environ['GITHUB_RUN_ATTEMPT']),'revision':os.environ['GITHUB_SHA'],'created_at':now.isoformat(),
+                'attempts':attempts,'history':history,'coverage_since':coverage.isoformat(),'phase_failure_streak':streak,
+                'phase_request':effective_kind,'phase_slot':os.environ.get('NEXUS_PHASE_SLOT','') if effective_kind=='rotation' else '',
+                'trial_start':POLICY['phase_discovery']['trial_start'],'phase_credits':credits,'phase_last_credit':last_credit})+'\n',encoding='utf-8')
     with open(output,'a',encoding='utf-8') as out:
         out.write('admitted='+('true' if reason=='admitted' else 'false')+'\n')
     print('Nexus admission: '+reason)
