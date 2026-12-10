@@ -3,7 +3,7 @@ name: Nexus regression tests
 on:
   pull_request:
   push:
-    branches: [main, prep-cbsa-failure-reasons-2026-12-03, prep-diagnostic-release-2026-12-09]
+    branches: [main, prep-cbsa-failure-reasons-2026-12-03, prep-diagnostic-release-2026-12-09, prep-cbsa-html-first-release-2026-12-09]
 
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
       # A failed identity check must never fall through to a live probe.
       NEXUS_CBSA_RELEASE_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/prep-cbsa-failure-reasons-2026-12-03') || (github.event_name == 'pull_request' && github.head_ref == 'prep-cbsa-failure-reasons-2026-12-03') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics'))) && '1' || '0' }}
       NEXUS_DIAGNOSTIC_RELEASE_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/prep-diagnostic-release-2026-12-09')) && '1' || '0' }}
+      NEXUS_CBSA_HTML_RELEASE_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/prep-cbsa-html-first-release-2026-12-09')) && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # existing v4
         with:
@@ -94,6 +95,35 @@ jobs:
           assert tuple(git('hash-object',p) for p in paths)==expected
           print('Guarded diagnostic identity confirmed; synthetic validation only')
           PY
+      - name: Verify guarded CBSA HTML-first identity (synthetic only)
+        if: env.NEXUS_CBSA_HTML_RELEASE_MODE == '1'
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True).strip()
+          event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          ref=os.environ['GITHUB_REF']
+          assert os.environ['GITHUB_EVENT_NAME']=='push'
+          assert git('rev-parse','HEAD')==os.environ['GITHUB_SHA']
+          raw=git('cat-file','-p','HEAD')
+          headers, message=raw.split('\n\n',1)
+          parents=[line[7:] for line in headers.splitlines() if line.startswith('parent ')]
+          assert len(parents)==1 and message==event['head_commit']['message']
+          paths=('scripts/capture_diagnostics.py','scripts/fetch_live.py','tests/test_capture_diagnostics.py')
+          if message=='Release Nexus CBSA HTML-first retrieval':
+              assert ref in ('refs/heads/prep-cbsa-html-first-release-2026-12-09','refs/heads/main')
+              assert parents==['cb7e61785925b2bd02d59b1e83d7f33e2b3b9a2c']
+              if ref=='refs/heads/main': assert event['before']=='01ba190dc38c30ddcda675d8777e69abf4773c63'
+              expected=('9b614f3c39475ac1d854c0ef21bc324e91e6283e','ee71320a971f8dd079d31f84a4607ce3cf980a52','c06013433b468b0998ae90db3da0e9f036587cc7')
+          else:
+              assert ref=='refs/heads/main' and message=='Rollback Nexus CBSA HTML-first retrieval'
+              assert parents==[event['before']]
+              expected=('ecca6323c85e326f274540a31b6072fabd4d2767','df9c2283a40165f8e7952b67ff2799c92a98e2cf','518b65a14734d693d3736f50a209c2dae3543463')
+          assert tuple(git('hash-object',p) for p in paths)==expected
+          print('Guarded CBSA HTML-first identity confirmed; synthetic validation only')
+          PY
       - name: Cheap diagnostics preflight
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -139,16 +169,16 @@ jobs:
       - name: M3 rebuilt presentation actual-origin, accessibility and baseline provider acceptance
         timeout-minutes: 7
         env:
-          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ (env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || ((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history'))))) && '1' || '0' }}
+          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ (env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || ((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history'))))) && '1' || '0' }}
         run: python pilot/tests/m3_acceptance.py
       - name: Diagnostics actual-origin acceptance (synthetic only)
         timeout-minutes: 3
         run: python tests/diagnostics_origin_qa.py
       - name: D1-D3 unchanged upstream evidence reuse
-        if: env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || (github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))
+        if: env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || (github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))
         run: echo 'Unchanged live provider and collector connectivity evidence from run 47034225889; no additional validation probes authorized for this D5/camera release.'
       - name: Candidate live collector connectivity (no private credentials)
-        if: ${{ env.NEXUS_DIAGNOSTIC_RELEASE_MODE != '1' && env.NEXUS_CBSA_RELEASE_MODE != '1' && !((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))) }}
+        if: ${{ env.NEXUS_CBSA_HTML_RELEASE_MODE != '1' && env.NEXUS_DIAGNOSTIC_RELEASE_MODE != '1' && env.NEXUS_CBSA_RELEASE_MODE != '1' && !((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))) }}
         timeout-minutes: 5
         run: |
           python scripts/fetch_live.py --output /tmp/nexus-release-probe.json
