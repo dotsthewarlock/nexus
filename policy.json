@@ -1,0 +1,52 @@
+{
+  "schema": "nexus-collection-policy-v1",
+  "collection": {
+    "target_minutes": 11,
+    "minimum_minutes": 6,
+    "overdue_minutes": 12,
+    "native_interval_minutes": 10,
+    "native_cron": "3,13,23,33,43,53 * * * *"
+  },
+  "watchdog": {
+    "enabled": true,
+    "check_minutes": 1
+  },
+  "sources": {
+    "cbp": {
+      "cache_minutes": 9,
+      "max_attempts_per_collection": 1
+    },
+    "cbsa": {
+      "cache_minutes": 9,
+      "max_attempts_per_collection": 2
+    },
+    "dwt": {
+      "cache_minutes": 9,
+      "max_attempts_per_collection": 1
+    },
+    "ontario511": {
+      "cache_minutes": 10,
+      "max_attempts_per_collection": 1
+    },
+    "ontario511_alerts": {
+      "cache_minutes": 10,
+      "max_attempts_per_collection": 1
+    },
+    "ontario511_road_conditions": {
+      "cache_minutes": 30,
+      "max_attempts_per_collection": 1
+    },
+    "ontario511_construction": {
+      "cache_minutes": 60,
+      "max_attempts_per_collection": 1
+    },
+    "cbsa_hours": {
+      "cache_minutes": 1440,
+      "max_attempts_per_collection": 1
+    }
+  },
+  "phase_discovery": {
+    "enabled": false,
+    "rolling_attempt_limits": null
+  }
+}

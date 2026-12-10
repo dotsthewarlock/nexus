@@ -1,0 +1,49 @@
+name: Nexus AI-first consolidation acceptance
+on:
+  push:
+    branches: ['prep-ai-first-consolidation-2026-12-10']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Exact scope and policy projection
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor fcaac36560b7e38744b16c91e89a6e9d61248be0 HEAD
+          git diff --name-only fcaac36560b7e38744b16c91e89a6e9d61248be0 HEAD | grep -vE '^(AGENTS.md|CHECKPOINT.md|README.md|DECISIONS_AND_BACKLOG.md|policy.json|pilot/CHECKPOINT.md|docs/watchdog-incident-recovery.md|ops/cloudflare/(README.md|nexus-publish-watchdog.mjs|watchdog-runtime.mjs|watchdog-runtime-fixture.mjs)|scripts/(collection_policy.py|collection_admission.py|source_policy.py|observation_contract.py|fetch_live.py)|tests/(watchdog-fixtures.mjs|watchdog_m2c.test.cjs|test_collection_admission.py)|.github/workflows/(publish.yml|tests.yml|ai-first-consolidation-validation.yml))$' > /tmp/unexpected || true
+          test ! -s /tmp/unexpected
+          python -m compileall -q scripts
+          node --check ops/cloudflare/nexus-publish-watchdog.mjs
+          python -m unittest discover -s tests -p 'test_collection_admission.py' -v
+          node tests/watchdog_m2c.test.cjs
+      - name: Synthetic collector and evidence regression
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s pilot/tests -p 'test_*.py' -v
+          node tests/decision.test.cjs
+          node tests/dashboard_source_states.test.cjs
+          node tests/dwt_dashboard.test.cjs
+          node tests/client_diagnostics.test.cjs
+          node pilot/tests/observations.test.mjs
+          node pilot/tests/parity.mjs
+      - name: Actual pinned Workers runtime with synthetic outbound only
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/cloudflare/workerd/releases/download/v1.20261207.1/workerd-linux-64.gz -o /tmp/workerd.gz
+          echo 'aab9bc1e95e505b7388606058af48f7889e5d2f23de1eefe2935b6d687388b22  /tmp/workerd.gz' | sha256sum -c -
+          gzip -dc /tmp/workerd.gz > /tmp/workerd
+          chmod 700 /tmp/workerd
+          /tmp/workerd --version
+          timeout --kill-after=5s 45s /tmp/workerd test ops/cloudflare/watchdog-runtime.capnp

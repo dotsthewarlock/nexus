@@ -20,7 +20,7 @@ import time
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 try:
-    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot, capture_diagnostics
+    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot, capture_diagnostics, collection_policy
     from scripts.adapter_common import canonical, port_id, parse_datetime
     from scripts.cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
     from scripts.cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
@@ -127,7 +127,7 @@ def empty_snapshot():
             # Used for diagnostics only; not proof that a scheduled trigger is healthy.
             'trigger': os.environ.get('GITHUB_EVENT_NAME', 'local')[:30],
             'run_id': os.environ.get('GITHUB_RUN_ID', '')[:30] or None,
-            'configured_interval_minutes': 10,
+            'configured_interval_minutes': collection_policy.COLLECTION['native_interval_minutes'],
             'previous_snapshot_at': None,
         },
         'sources': {},
@@ -227,7 +227,11 @@ def retain_on_failure(result, previous):
 def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, ontario_events_text=None, cbsa_hours_text=None, previous=None, diagnostics=None):
     previous=validated_previous(previous)
     if diagnostics is not None: diagnostics.previous=previous
+    attempted = {name: 0 for name in collection_policy.ATTEMPT_LIMITS}
     def fetch(name,url):
+        if attempted[name] >= collection_policy.ATTEMPT_LIMITS[name]:
+            raise RuntimeError('source attempt ceiling')
+        attempted[name] += 1
         return get_text(url) if diagnostics is None else diagnostics.fetch(name,get_text,url)
     result = empty_snapshot()
     result['collection']['previous_snapshot_at'] = previous['generated_at'] if previous else None

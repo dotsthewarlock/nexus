@@ -1,3 +1,5 @@
+> Historical pilot evidence; not the current continuation. See [root CHECKPOINT.md](../CHECKPOINT.md). No prior local validation instruction overrides hosted-only Labs guidance.
+
 # NEXUS-PILOT v0.2 — v0.2.0-alpha.2
 
 Disposition: **Integrated local candidate; fixture and staged-HTTP validation passed. Not production release-ready.** Supersedes alpha.1 as the continuation record. No remote writes, workflow dispatches, deployment, production data changes, new runtime dependencies, scheduler changes, Labs/Library modifications or migration. Existing local implementation authorization only.
