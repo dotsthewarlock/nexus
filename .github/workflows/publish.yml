@@ -4,15 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      phase_request:
-        description: 'Optional scheduler request kind (rotation or recovery)'
-        required: false
-        type: string
-      phase_slot:
-        description: 'Optional UTC rotation slot in epoch milliseconds'
-        required: false
-        type: string
   schedule:
     # Stagger away from minute 0 to reduce GitHub's high-load schedule delays.
     # Actual execution remains best-effort, not a freshness guarantee.
@@ -32,7 +23,7 @@ jobs:
   publish:
     # Reserved release/rollback markers suppress only main push collections.
     # Identity enforcement is separate; ordinary schedule and recovery runs remain unchanged.
-    if: ${{ !((github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus incident-specific watchdog recovery' || github.event.head_commit.message == 'Rollback Nexus incident-specific watchdog recovery')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus AI-first consolidation' || github.event.head_commit.message == 'Rollback Nexus AI-first consolidation'))) }}
+    if: ${{ !((github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus incident-specific watchdog recovery' || github.event.head_commit.message == 'Rollback Nexus incident-specific watchdog recovery')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Rollback Nexus AI-first consolidation')) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -49,50 +40,21 @@ jobs:
             -H 'Cache-Control: no-cache' \
             'https://dotsthewarlock.github.io/nexus/data/live.json?previous=${{ github.run_id }}' \
             -o /tmp/nexus-previous.json || echo 'No trusted previous snapshot available'
-      - name: Shared collection admission
-        id: admission
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEXUS_PHASE_REQUEST: ${{ github.event.inputs.phase_request }}
-          NEXUS_PHASE_SLOT: ${{ github.event.inputs.phase_slot }}
-          NEXUS_ONTARIO_CONFIGURED: ${{ secrets.ONTARIO_511_API_KEY != '' }}
-        run: python scripts/collection_admission.py plan
-      - name: Reserve collection before provider access
-        id: reservation
-        if: steps.admission.outputs.admitted == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-collection-admission-v1
-          path: /tmp/nexus-admission.json
-          if-no-files-found: error
-          retention-days: 2
-          overwrite: false
       - name: Collect official data
-        if: steps.admission.outputs.admitted == 'true'
-        timeout-minutes: 5
         env:
-          GH_TOKEN: ${{ github.token }}
-          NEXUS_RESERVATION_ID: ${{ steps.reservation.outputs.artifact-id }}
           ONTARIO_511_API_KEY: ${{ secrets.ONTARIO_511_API_KEY }}
-        run: |
-          python scripts/collection_admission.py verify
-          python scripts/fetch_live.py --output data/live.json --previous /tmp/nexus-previous.json --diagnostics /tmp/nexus-collection-diagnostics.json --reservation /tmp/nexus-admission.json
+        run: python scripts/fetch_live.py --output data/live.json --previous /tmp/nexus-previous.json --diagnostics /tmp/nexus-collection-diagnostics.json
       - name: Validate published snapshot schema
-        if: steps.admission.outputs.admitted == 'true'
         run: python scripts/validate_snapshot.py data/live.json
       - name: Report collection health
-        if: steps.admission.outputs.admitted == 'true'
         run: python scripts/report_health.py data/live.json
       - name: Audit scheduled collection cadence (informational)
-        if: steps.admission.outputs.admitted == 'true'
         # Reads GitHub Actions run history and workflow revision; the audit is
         # only evaluated when a job runs and cannot restart a missed schedule.
         env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/audit_schedule.py
       - name: Archive snapshot (rolling 30-day retention)
-        if: steps.admission.outputs.admitted == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nexus-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
@@ -100,16 +62,12 @@ jobs:
           retention-days: 30
           compression-level: 9
       - name: Test tunnel camera timing policy
-        if: steps.admission.outputs.admitted == 'true'
         run: node tests/camera_timeout_lab.test.cjs
       - name: Test cropped Play and nine-second Resume policy
-        if: steps.admission.outputs.admitted == 'true'
         run: node tests/camera_one_tap_timeout.test.cjs
       - name: Test in-modal Resume candidate policies
-        if: steps.admission.outputs.admitted == 'true'
         run: node tests/camera_resume_candidates.test.cjs
       - name: Stage optional public capture history
-        if: steps.admission.outputs.admitted == 'true'
         continue-on-error: true
         timeout-minutes: 1
         env:
@@ -118,7 +76,6 @@ jobs:
           mkdir -p site/data
           python scripts/capture_history.py /tmp/nexus-collection-diagnostics.json site/data/capture-history.json
       - name: Stage static website
-        if: steps.admission.outputs.admitted == 'true'
         run: |
           mkdir -p site/data
           cp index.html styles.css app.js decision.js camera-diagnostics.html site/
@@ -142,14 +99,11 @@ jobs:
           cp data/live.json site/data/live.json
           touch site/.nojekyll
       - uses: actions/configure-pages@v5
-        if: steps.admission.outputs.admitted == 'true'
       - uses: actions/upload-pages-artifact@v3
-        if: steps.admission.outputs.admitted == 'true'
         id: pages_artifact
         with:
           path: site
       - name: Wait for Pages artifact metadata
-        if: steps.admission.outputs.admitted == 'true'
         # Verify the exact upload; allow the internal artifact service a propagation margin.
         timeout-minutes: 3
         env:
@@ -179,16 +133,13 @@ jobs:
           echo "::error::Exact Pages artifact not visible after bounded wait."
           exit 1
       - name: Deploy Pages
-        if: steps.admission.outputs.admitted == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
       - name: Verify public Pages files after deployment
-        if: steps.admission.outputs.admitted == 'true'
         # Informational during M2 evaluation: transient CDN propagation must not
         # falsely classify the collector or the deployment as failed.
         run: python scripts/verify_publication.py --snapshot-file site/data/live.json --site-file site/index.html --asset-root site --run-id "${{ github.run_id }}" --diagnostics /tmp/nexus-publication-diagnostics.json
       - name: Verify optional public capture history
-        if: steps.admission.outputs.admitted == 'true'
         continue-on-error: true
         timeout-minutes: 1
         run: |
@@ -196,7 +147,7 @@ jobs:
             python scripts/capture_history.py verify site/data/capture-history.json
           fi
       - name: Archive sanitized collection diagnostics (best effort)
-        if: always() && steps.admission.outputs.admitted == 'true'
+        if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

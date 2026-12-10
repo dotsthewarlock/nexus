@@ -4,39 +4,21 @@ const RUNS=ROOT+'/workflows/publish.yml/runs?branch=main&per_page=8';
 const SNAPSHOT='https://dotsthewarlock.github.io/nexus/data/live.json';
 const ACTIVE=['queued','in_progress','waiting','pending','requested'];
 const TERMINAL=['success','failure','cancelled','skipped','neutral','timed_out','action_required','stale','startup_failure'];
-const MIN=60000;
+const MIN=60000, INCIDENT=47899952836;
+const incidentTime='2026-12-07T19:18:09Z';
+const incidentSha='71192058f3264fec41a927af5f426c381b1ea744';
 const date=s=>typeof s==='string'?Date.parse(s):NaN;
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const status=(reason,extra={})=>({reason,...extra});
-// Non-secret binding is the exact repository policy.json.
+// ScheduledController supplies epoch milliseconds, not necessarily minute-aligned.
 const minute=at=>Math.floor(at/MIN)*MIN;
-export const isPhaseSlot=(slot,target)=>Number.isSafeInteger(slot)&&slot>=0&&slot%MIN===0&&(slot/MIN)%target===0;
-export function readPolicy(value){
- let p;try{p=typeof value==='string'?JSON.parse(value):null}catch{return null}
- const c=p?.collection,w=p?.watchdog,d=p?.phase_discovery;
- const int=(n,lo,hi)=>Number.isSafeInteger(n)&&n>=lo&&n<=hi;
- if(p?.schema!=='nexus-collection-policy-v1'||![c?.minimum_minutes,c?.target_minutes,c?.overdue_minutes].every(n=>int(n,5,60))||
-    c.minimum_minutes>c.target_minutes||c.target_minutes>c.overdue_minutes||typeof w?.enabled!=='boolean'||
-    !int(w.check_minutes,1,60)||60%w.check_minutes||w.check_minutes>c.minimum_minutes||
-    typeof d?.enabled!=='boolean'||typeof d.stop_latched!=='boolean'||![7,14].includes(d.trial_days))return null;
- let start=null,end=null;
- if(d.enabled){
-  const names=['cbp','cbsa','dwt','ontario511','ontario511_alerts','ontario511_road_conditions','ontario511_construction','cbsa_hours'];
-  const limits=d.rolling_attempt_limits,s=p.sources;
-  const gcd=(a,b)=>b?gcd(b,a%b):a;
-  const utc=v=>typeof v==='string'&&v.endsWith('Z')?date(v):NaN;
-  start=utc(d.trial_start);const since=utc(d.ledger_since);
-  if(!w.enabled||w.check_minutes!==1||gcd(c.target_minutes,60)!==1||c.target_minutes<=c.minimum_minutes||
-     !Number.isFinite(start)||!Number.isFinite(since)||start-since<(1440+6)*MIN||
-     !limits||Object.keys(limits).length!==names.length||!s||Object.keys(s).length!==names.length||
-     names.some(k=>!int(s[k]?.cache_minutes,1,1440)||!int(s[k]?.max_attempts_per_collection,1,k==='cbsa'?2:1)||
-       !int(limits[k],0,Math.min(Math.ceil(1440/c.target_minutes)+1,Math.ceil(1440/s[k].cache_minutes)+1)*s[k].max_attempts_per_collection)))return null;
-  end=start+d.trial_days*1440*MIN;
- }else if(d.rolling_attempt_limits!==null||d.ledger_since!==null||d.trial_start!==null||d.stop_latched)return null;
- return {enabled:w.enabled,minimum:c.minimum_minutes*MIN,overdue:c.overdue_minutes*MIN,target:c.target_minutes,
-         phase:d.enabled,stop:d.stop_latched,start,end,
-         cron:w.check_minutes===1?'* * * * *':'*/'+w.check_minutes+' * * * *'};
-}
+export const ROTATION_CRON='*/3 * * * *';
+export const ROTATION_ANCHOR=Date.parse('2026-12-08T19:18:00Z');
+export const ROTATION_MS=21*MIN;
+export const GUARD_MS=20*MIN+28000;
+export const isRotationSlot=slot=>Number.isSafeInteger(slot)&&(slot-ROTATION_ANCHOR)%ROTATION_MS===0;
+const due=(slot,now)=>isRotationSlot(slot)&&now>=slot&&now-slot<=90000;
+const timing=(elapsed,guard=GUARD_MS)=>({elapsed_ms:elapsed,guard_ms:guard,margin_ms:elapsed-guard});
 function headers(token){return {Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Nexus-Watchdog/3',Authorization:'Bearer '+token}}
 const IDENTITY_KEYS=['id','run_attempt','status','conclusion','event','created_at','updated_at','head_sha','head_branch','workflow_id'];
 function normalizeRun(r,now){
@@ -46,6 +28,9 @@ function normalizeRun(r,now){
  return {raw:r,created,updated,active};
 }
 function sameRun(a,b){for(const k of IDENTITY_KEYS)if(a[k]!==b[k])return false;return true}
+// Only the exact, immutable incident is eligible; independently reverify zero jobs twice per dispatch.
+// Do not use a wall-clock expiry or generalize to other queued runs.
+function incident(r){return r.id===INCIDENT&&r.run_attempt===1&&r.status==='queued'&&r.event==='workflow_dispatch'&&r.created_at===incidentTime&&r.updated_at===incidentTime&&r.head_sha===incidentSha}
 async function request(fetcher,url,options={},timeout=6000){
  let response;
  try{
@@ -58,17 +43,9 @@ async function request(fetcher,url,options={},timeout=6000){
  if(options.method==='POST')return {code};
  try{return {data:await response.json()}}catch{return {error:'invalid_json'}}
 }
-// A later successful publisher must actually have collected and deployed.
-async function completedCollection(fetcher,h,v,now){
- const j=await request(fetcher,ROOT+'/runs/'+v.raw.id+'/attempts/'+v.raw.run_attempt+'/jobs?per_page=100',{headers:h,cache:'no-store'});
- const rows=j.data?.jobs;
- if(j.error||!Array.isArray(rows)||j.data.total_count!==rows.length||rows.length!==1)return false;
- const job=rows[0],steps=job.steps;
- return job.run_id===v.raw.id&&job.run_attempt===v.raw.run_attempt&&job.head_sha===v.raw.head_sha&&job.name==='publish'&&job.status==='completed'&&job.conclusion==='success'&&Array.isArray(steps)&&
-  ['Collect official data','Deploy Pages'].every(name=>steps.some(s=>s.name===name&&s.status==='completed'&&s.conclusion==='success'&&Number.isFinite(date(s.completed_at))&&date(s.completed_at)<=now));
-}
-async function history(fetcher,h,now,policy,snapshotRun){
- const runs=new Map(),recent=[];
+async function history(fetcher,h,now){
+ const runs=new Map();
+ let creationAge=Infinity,completionAge=Infinity,latestSuccess=-Infinity;
  for(let i=0;i<=ACTIVE.length;i++){
   const filter=i?ACTIVE[i-1]:'';
   const a=await request(fetcher,RUNS+(filter?'&status='+filter:''),{headers:h,cache:'no-store'});
@@ -76,95 +53,91 @@ async function history(fetcher,h,now,policy,snapshotRun){
   const n=a.data?.total_count,rows=a.data?.workflow_runs;
   if(!Number.isSafeInteger(n)||n<0||!Array.isArray(rows)||rows.length!==Math.min(n,8)||(filter&&n!==rows.length)||(!i&&!rows.length))return status('history_unknown');
   const ids=new Set();
+  // Validate the entire page before comparing its identity with earlier pages.
+  // A page-local invalid record retains precedence over cross-page drift.
+  const normalized=[];
+  let recentActive=false;
   for(const r of rows){
    if(ids.has(r?.id)||(filter&&r?.status!==filter))return status('history_unknown');
    const v=normalizeRun(r,now);if(!v)return status('history_unknown');
-   ids.add(r.id);if(!i)recent.push(v);
-   const prior=runs.get(r.id);
+   ids.add(r.id);normalized.push(v);
+   if(!i){
+    creationAge=Math.min(creationAge,now-v.created);
+    if(v.active)recentActive=true;
+    else{
+     completionAge=Math.min(completionAge,now-v.updated);
+     if(r.conclusion==='success'&&v.updated<=now)latestSuccess=Math.max(latestSuccess,v.created);
+    }
+   }
+  }
+  for(const v of normalized){
+   const r=v.raw,prior=runs.get(r.id);
    if(prior&&!sameRun(prior.raw,r))return status('history_changed');
    runs.set(r.id,v);
   }
+  // The fully validated recent page already prohibits dispatch. Skip further
+  // reads only when no active record in that page needs incident assessment.
+  // This may report cooldown instead of a later history error; never allows POST.
+  if(!i&&!recentActive){
+   if(creationAge<GUARD_MS)return status('publisher_cooldown',{guard_type:'creation',...timing(creationAge)});
+   if(completionAge<8*MIN)return status('publisher_cooldown',{guard_type:'completion',...timing(completionAge,8*MIN)});
+  }
  }
- const active=[...runs.values()].filter(v=>v.active);
- // Never ignore a running job or ambiguous state. Bound API work.
- if(active.length>2)return status('active_history_review');
- for(const v of active){
+ for(const v of runs.values()){
+  if(!v.active)continue;
   const r=v.raw;
-  if(r.status!=='queued'||r.event!=='workflow_dispatch'||v.created!==v.updated||now-v.created<policy.overdue)
-   return status('publisher_active',{run_id:r.id});
+  if(!incident(r)||latestSuccess<=v.created)return status('publisher_active',{run_id:r.id});
+  const a=await request(fetcher,ROOT+'/runs/'+INCIDENT,{headers:h,cache:'no-store'});
+  const j=await request(fetcher,ROOT+'/runs/'+INCIDENT+'/attempts/1/jobs?per_page=1',{headers:h,cache:'no-store'});
+  if(a.error||j.error||!normalizeRun(a.data,now)||!sameRun(r,a.data)||j.data?.total_count!==0||!Array.isArray(j.data.jobs)||j.data.jobs.length!==0)return status('incident_unverified',{run_id:r.id});
  }
- if(active.length){
-  const newest=Math.max(...active.map(v=>v.created));
-  let choices=recent.filter(v=>!v.active&&v.raw.conclusion==='success'&&v.created>newest&&v.updated<=now);
-  if(snapshotRun&&!choices.some(v=>String(v.raw.id)===snapshotRun)){
-   const a=await request(fetcher,ROOT+'/runs/'+snapshotRun,{headers:h,cache:'no-store'});
-   const v=normalizeRun(a.data,now);
-   if(!a.error&&v&&!v.active&&v.raw.conclusion==='success'&&v.created>newest&&v.updated<=now)choices.unshift(v);
-  }
-  choices.sort((a,b)=>(String(b.raw.id)===snapshotRun)-(String(a.raw.id)===snapshotRun)||b.created-a.created);
-  let proven=false;
-  for(const v of choices.slice(0,3))if(await completedCollection(fetcher,h,v,now)){proven=true;break}
-  if(!proven)return status('stranded_unverified',{run_id:active[0].raw.id});
-  for(const v of active){
-   const r=v.raw;
-   const a=await request(fetcher,ROOT+'/runs/'+r.id,{headers:h,cache:'no-store'});
-   const j=await request(fetcher,ROOT+'/runs/'+r.id+'/attempts/'+r.run_attempt+'/jobs?per_page=1',{headers:h,cache:'no-store'});
-   if(a.error||j.error||!normalizeRun(a.data,now)||!sameRun(r,a.data)||j.data?.total_count!==0||!Array.isArray(j.data.jobs)||j.data.jobs.length!==0)
-    return status('stranded_unverified',{run_id:r.id});
-  }
- }
- // Bounded retry suppression, not the collection timer. Release pushes do not reset it.
- const retry=recent.find(v=>!v.active&&v.raw.event==='workflow_dispatch'&&now-v.created<policy.minimum);
- if(retry)return status('dispatch_retry_guard',{run_id:retry.raw.id,remaining_ms:policy.minimum-(now-retry.created)});
- return status('eligible',{stranded_verified:active.length});
+ if(creationAge<GUARD_MS)return status('publisher_cooldown',{guard_type:'creation',...timing(creationAge)});
+ if(completionAge<8*MIN)return status('publisher_cooldown',{guard_type:'completion',...timing(completionAge,8*MIN)});
+ return status('eligible',{guard_type:'creation',...timing(creationAge)});
 }
-async function inspect(fetcher,h,now,policy,slot){
+async function inspect(fetcher,h,now){
  const s=await request(fetcher,SNAPSHOT+'?watchdog='+Math.floor(now/MIN),{headers:{Accept:'application/json','Cache-Control':'no-cache'},cache:'no-store'});
- const at=date(s.data?.generated_at),valid=!s.error&&s.data?.schema==='nexus-live-v2'&&Number.isFinite(at)&&at<=now+2*MIN;
- const phase=policy.phase&&!policy.stop&&now>=policy.start&&now<policy.end&&isPhaseSlot(slot,policy.target);
- const threshold=phase?policy.minimum:policy.overdue;
- if(valid&&now-at<threshold)return status('recent_public_snapshot',{age_ms:now-at});
- const kind=phase&&valid&&now-at<policy.overdue?'rotation':'recovery';
- const id=s.data?.collection?.run_id;
- const d=await history(fetcher,h,now,policy,valid&&typeof id==='string'&&/^[1-9][0-9]{0,19}$/.test(id)?id:null);
- return {...d,dispatch_kind:kind,snapshot_state:valid?(now-at>=policy.overdue?'overdue':'rotation_due'):'unavailable'};
+ if(s.error)return status('snapshot_unknown',s);
+ const at=date(s.data?.generated_at);
+ if(s.data?.schema!=='nexus-live-v2'||!Number.isFinite(at)||at>now+2*MIN)return status('snapshot_unknown',{error:'invalid_snapshot'});
+ if(now-at<=12*MIN)return status('recent_public_snapshot');
+ return history(fetcher,h,now);
 }
 export function createScheduler(){
  let running=false,lastSlot=-Infinity,lastAttempt=-Infinity;
  return async function recover(env,scheduled,clock=Date.now,fetcher=fetch){
-  const policy=readPolicy(env?.NEXUS_POLICY),now=clock(),slot=minute(scheduled);
-  const info={scheduled_slot_ms:Number.isFinite(slot)?slot:null};
-  const decision=(reason,extra={})=>status(reason,{...info,...extra});
-  if(!policy)return decision('policy_invalid');
-  if(!policy.enabled)return decision('watchdog_disabled');
-  if(policy.phase&&policy.stop)return decision('phase_stop_latched');
-  if(!Number.isSafeInteger(scheduled)||scheduled>now||now-scheduled>90000)return decision('stale_schedule');
-  if(running||slot<=lastSlot||now-lastAttempt<policy.minimum)return decision('local_hold');
+  const now=clock(),slot=minute(scheduled);
+  const slotInfo={scheduled_slot_ms:Number.isFinite(slot)?slot:null,scheduled_offset_ms:Number.isFinite(scheduled)?scheduled-slot:null,invocation_offset_ms:Number.isFinite(slot)?now-slot:null};
+  const decision=(reason,extra={})=>status(reason,{...slotInfo,...extra});
+  if(!Number.isSafeInteger(scheduled)||scheduled>now||!due(slot,now))return decision('outside_recovery_slot');
+  if(running||slot<=lastSlot)return decision('local_hold',{guard_type:running?'inflight':'slot'});
+  if(now-lastAttempt<GUARD_MS)return decision('local_hold',{guard_type:'local',...timing(now-lastAttempt)});
   const token=env?.GITHUB_ACTIONS_TOKEN;
   if(typeof token!=='string'||!token.trim())return decision('secret_missing');
   running=true;
   try{
-   const h=headers(token);let proof;
+   const h=headers(token);
+   let eligible;
    for(let i=0;i<2;i++){
-    const checkedAt=clock(),d=await inspect(fetcher,h,checkedAt,policy,slot);
-    if(d.reason!=='eligible')return {...info,inspection:i+1,...d};
-    proof=d;
+    const checkedAt=clock();
+    const d=await inspect(fetcher,h,checkedAt);
+    if(d.reason!=='eligible')return {...slotInfo,checked_at_ms:checkedAt,inspection:i+1,...d};
+    eligible={checked_at_ms:checkedAt,inspection:i+1,guard_type:d.guard_type,elapsed_ms:d.elapsed_ms,guard_ms:d.guard_ms,margin_ms:d.margin_ms};
    }
    const at=clock();
-   if(at-scheduled>90000||at-lastAttempt<policy.minimum)return decision('local_hold');
+   if(!due(slot,at))return decision('local_hold',{guard_type:'slot_deadline'});
+   if(at-lastAttempt<GUARD_MS)return decision('local_hold',{guard_type:'local',...timing(at-lastAttempt)});
    lastSlot=slot;lastAttempt=at;
-   const body={ref:'main'};
-   if(policy.phase)body.inputs={phase_request:proof.dispatch_kind,phase_slot:proof.dispatch_kind==='rotation'?String(slot):''};
-   const r=await request(fetcher,ROOT+'/workflows/publish.yml/dispatches',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify(body)},8000);
-   return decision(r.code===200||r.code===204?'dispatch_requested':'dispatch_unconfirmed',{inspection:2,stranded_verified:proof.stranded_verified,snapshot_state:proof.snapshot_state,dispatch_kind:proof.dispatch_kind,dispatch_at_ms:at,...(r.code===200||r.code===204?{}:r)});
+   const r=await request(fetcher,ROOT+'/workflows/publish.yml/dispatches',{method:'POST',headers:{...h,'Content-Type':'application/json'},body:JSON.stringify({ref:'main'})},8000);
+   return decision(r.code===200||r.code===204?'dispatch_requested':'dispatch_unconfirmed',{...eligible,dispatch_at_ms:at,...(r.code===200||r.code===204?{}:r)});
   }finally{running=false}
  };
 }
 const recover=createScheduler();
 export default {
  async scheduled(controller,env){
-  const p=readPolicy(env?.NEXUS_POLICY);
-  if(p?.enabled&&controller.cron!==p.cron){console.log('Nexus watchdog: '+JSON.stringify(status('schedule_mismatch')));return}
+  // A mismatched schedule is not authorized to dispatch during migration.
+  if(controller.cron!==ROTATION_CRON){console.log('Nexus watchdog: '+JSON.stringify(status('schedule_mismatch')));return}
   console.log('Nexus watchdog: '+JSON.stringify(await recover(env,controller.scheduledTime)));
  },
  async fetch(){return new Response('Not found',{status:404,headers:{'Cache-Control':'no-store'}})}

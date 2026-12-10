@@ -175,11 +175,10 @@ class CbsaReasonTests(unittest.TestCase):
         c=d.Capture();err=HTTPError(mod.CBSA_CSV_URL,429,'PRIVATE',{},None)
         out,calls=self.run_collection(err,'<table></table>',capture=c)
         self.assertEqual(c.cbsa_path[0]['transport'],'rate_limited');self.assertNotIn('normalization_reason',c.cbsa_path[0])
-        # A provider rate limit is a stop, not permission to try another format.
-        self.assertEqual(len(c.cbsa_path),1)
+        self.assertEqual(c.cbsa_path[1]['normalization_reason'],'insufficient_structure')
+        self.assertIsNone(c.cbsa_path[1]['fallback_reason'])
         self.assertEqual(out['sources']['cbsa']['status'],'error');self.assertEqual(out['directions']['ca'],{})
-        self.assertEqual(len(c.attempts['cbsa']),1)
-        self.assertEqual(len(c.attempts['cbsa_hours']),0)
+        self.assertEqual(len(c.attempts['cbsa']),2)
 
     def test_cache_and_stale_retention(self):
         now=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')

@@ -1,5 +1,3 @@
-> Current candidate operating policy: [policy.json](policy.json), [AGENTS.md](AGENTS.md) and [CHECKPOINT.md](CHECKPOINT.md). Preserve applicable owner-approved product and trust decisions below; historical collection timing and deployment statements are superseded by the current contract.
-
 # Nexus - Commuter M3 dashboard — owner decisions (2026-11-20)
 
 **Selected — G1–G5.** These are the owner's explicit approvals, superseding the conflicting Nov 19 strict NEXUS-only dashboard presentation and Regular first-run default. This is an update to the existing repository decision/backlog record; the Project Product/UX register must be kept aligned. The M3 foundation (PR #34) preceded these approvals.

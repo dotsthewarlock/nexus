@@ -20,7 +20,7 @@ import time
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 try:
-    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot, capture_diagnostics, collection_policy
+    from scripts import ontario_511, source_policy, observation_history, observation_contract, validate_snapshot, capture_diagnostics
     from scripts.adapter_common import canonical, port_id, parse_datetime
     from scripts.cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
     from scripts.cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
@@ -31,7 +31,6 @@ except ModuleNotFoundError:
     import observation_contract
     import validate_snapshot
     import capture_diagnostics
-    import collection_policy
     from adapter_common import canonical, port_id, parse_datetime
     from cbp_adapter import normalize_cbp, normalize_lane, parse_cbp_observation, optional_integer
     from cbsa_adapter import normalize_cbsa_csv, normalize_cbsa_html, normalize_cbsa_table_rows, normalize_cbsa_nexus_hours, parse_wait, RowParser
@@ -128,7 +127,7 @@ def empty_snapshot():
             # Used for diagnostics only; not proof that a scheduled trigger is healthy.
             'trigger': os.environ.get('GITHUB_EVENT_NAME', 'local')[:30],
             'run_id': os.environ.get('GITHUB_RUN_ID', '')[:30] or None,
-            'configured_interval_minutes': collection_policy.COLLECTION['target_minutes' if collection_policy.POLICY['phase_discovery']['enabled'] else 'native_interval_minutes'],
+            'configured_interval_minutes': 10,
             'previous_snapshot_at': None,
         },
         'sources': {},
@@ -225,28 +224,11 @@ def retain_on_failure(result, previous):
         source['last_success_at']=prior_success
 
 
-def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, ontario_events_text=None, cbsa_hours_text=None, previous=None, diagnostics=None, attempt_plan=None):
+def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, ontario_events_text=None, cbsa_hours_text=None, previous=None, diagnostics=None):
     previous=validated_previous(previous)
     if diagnostics is not None: diagnostics.previous=previous
-    limits=collection_policy.ATTEMPT_LIMITS if attempt_plan is None else attempt_plan
-    if set(limits)!=set(collection_policy.ATTEMPT_LIMITS) or any(type(n) is not int or not 0<=n<=collection_policy.ATTEMPT_LIMITS[k] for k,n in limits.items()):
-        raise ValueError('invalid source reservation')
-    attempted = {name: 0 for name in limits}
-    rate_limited_providers=set()
-    deferred=set()
-    def provider(name):
-        return 'cbsa' if name in ('cbsa','cbsa_hours') else 'ontario511' if name.startswith('ontario511') else name
     def fetch(name,url):
-        if attempted[name] >= limits[name] or provider(name) in rate_limited_providers:
-            if attempted[name]==0: deferred.add(name)
-            raise RuntimeError('source policy deferred')
-        attempted[name] += 1
-        try:
-            return get_text(url) if diagnostics is None else diagnostics.fetch(name,get_text,url)
-        except Exception as exc:
-            if capture_diagnostics.classify_error(exc)=='rate_limited':
-                rate_limited_providers.add(provider(name))
-            raise
+        return get_text(url) if diagnostics is None else diagnostics.fetch(name,get_text,url)
     result = empty_snapshot()
     result['collection']['previous_snapshot_at'] = previous['generated_at'] if previous else None
     if cbp_text is None and source_policy.reuse_cached_source(result, previous, 'cbp', 'directions', 'us'):
@@ -272,7 +254,6 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
         if cbsa_text is not None:
             candidates = [('fixture:cbsa', cbsa_format if cbsa_format != 'auto' else 'csv')]
         for url, mode in candidates:
-            if cbsa_text is None and attempted['cbsa']>=limits['cbsa']: break
             # Optional stage evidence; keep original fallback and response semantics.
             trace = diagnostics is not None and cbsa_text is None
             started = time.monotonic() if trace else None
@@ -303,7 +284,6 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                     except Exception:
                         pass
                 issues.append(f'{mode}: {type(exc).__name__}')
-                if capture_diagnostics.classify_error(exc)=='rate_limited': break
             finally:
                 if trace:
                     try: diagnostics.note_cbsa(mode, transport, normalization, min(600000, max(0, round((time.monotonic()-started)*1000))), normalization_reason=normalization_reason)
@@ -383,16 +363,6 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                 'status': 'error', 'retrieved_at': now_utc(), 'url': endpoint,
                 'attribution': ontario_511.ATTRIBUTION, 'error': type(exc).__name__,
             }
-    # Deferred requests never receive a fabricated retrieval timestamp.
-    if attempt_plan is not None or deferred:
-        for name,n in limits.items():
-            src=result['sources'].get(name,{})
-            if (n==0 or name in deferred) and src.get('status')=='error' and attempted[name]==0:
-                src['policy_deferred']=True
-                src['error']='PolicyDeferred'
-                prior=(previous or {}).get('sources',{}).get(name,{})
-                if prior.get('retrieved_at'): src['retrieved_at']=prior['retrieved_at']
-                else: src.pop('retrieved_at',None)
     retain_on_failure(result, previous)
     result['generated_at']=now_utc()
     observation_history.record_primary_observations(result, previous)
@@ -405,7 +375,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--output', default='data/live.json')
     ap.add_argument('--diagnostics', help='Optional sanitized collection sidecar')
-    ap.add_argument('--reservation', help='Exact verified pre-request reservation')
     ap.add_argument('--previous', help='Optional last published validated snapshot for stale-only recovery')
     ap.add_argument('--cbp-fixture')
     ap.add_argument('--cbsa-fixture')
@@ -426,23 +395,7 @@ def main():
         except (ValueError, OSError):
             print('WARNING: Prior snapshot invalid or unreadable; proceeding with fresh collection.', file=sys.stderr)
     capture = capture_diagnostics.Capture() if args.diagnostics else None
-    if collection_policy.POLICY['phase_discovery']['enabled'] and not args.reservation and not (args.cbp_fixture and args.cbsa_fixture):
-        raise ValueError('phase live collection requires serialized reservation')
-    plan=None
-    r=None
-    if args.reservation:
-        r=json.loads(Path(args.reservation).read_text(encoding='utf-8'))
-        if r.get('schema')!='nexus-collection-admission-v1' or str(r.get('run_id'))!=os.environ.get('GITHUB_RUN_ID') or str(r.get('attempt'))!=os.environ.get('GITHUB_RUN_ATTEMPT') or r.get('revision')!=os.environ.get('GITHUB_SHA') or not isinstance(r.get('attempts'),dict):
-            raise ValueError('reservation identity')
-        plan=r['attempts']
-    payload = collect(raw_cbp, raw_cbsa, args.cbsa_format, raw_dwt, raw_ont, raw_hours, previous, diagnostics=capture, attempt_plan=plan)
-    if r is not None and collection_policy.POLICY['phase_discovery']['enabled']:
-        kind=r.get('phase_request')
-        payload['collection']['phase_request']=kind if kind in ('rotation','recovery') else 'fallback'
-        if kind=='rotation' and str(r.get('phase_slot','')).isdigit():
-            slot=int(r['phase_slot'])
-            if collection_policy.phase_slot(slot,collection_policy.COLLECTION):
-                payload['collection']['phase_slot_at']=iso(datetime.fromtimestamp(slot/1000,UTC))
+    payload = collect(raw_cbp, raw_cbsa, args.cbsa_format, raw_dwt, raw_ont, raw_hours, previous, diagnostics=capture)
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
