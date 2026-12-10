@@ -50,8 +50,7 @@ export async function parity(){
   const a=await invoke(baseline,m),b=await invoke(candidate,m);
   assert(a.posts===b.posts&&b.calls<=a.calls,m+' post/call regression '+json({a,b}));
   assert(b.posts===0||b.inspections===2,m+' missing inspection');
-  if(m==='cooldown_late_error'){assert(a.decision.reason==='history_unknown'&&b.decision.reason==='publisher_cooldown',m+' permitted fail-closed early exit');}
-  else assert(json(a.decision)===json(b.decision),m+' decision mismatch '+json({a,b}));
+  assert(json(a.decision)===json(b.decision),m+' decision mismatch '+json({a,b}));
   console.log('PARITY '+m+' '+a.calls+' -> '+b.calls+' '+b.decision.reason);
  }
 }
