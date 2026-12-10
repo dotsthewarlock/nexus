@@ -73,7 +73,7 @@ class Capture:
             if normalization not in ('not_attempted','ok','invalid_payload','other'): return
             duration = bounded(duration_ms, 600000)
             reason = 'transport_failure' if transport != 'ok' else 'normalization_failure' if normalization not in ('ok','not_attempted') else None
-            step = {'endpoint':endpoint,'transport':transport,'normalization':normalization,'duration_ms':duration,'fallback_reason':reason if endpoint == 'csv' else None}
+            step = {'endpoint':endpoint,'transport':transport,'normalization':normalization,'duration_ms':duration,'fallback_reason':reason if not self.cbsa_path else None}
             if transport == 'ok' and normalization in ('invalid_payload', 'other') and normalization_reason is not None:
                 step['normalization_reason'] = (normalization_reason if type(normalization_reason) is str and normalization_reason in CBSA_NORMALIZATION_REASONS else 'other')
             self.cbsa_path.append(step)
