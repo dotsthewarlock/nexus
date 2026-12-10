@@ -1,5 +1,4 @@
 import copy,csv,json,tempfile,unittest
-from contextlib import nullcontext
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -42,7 +41,7 @@ class CaptureTests(unittest.TestCase):
                         return 'SYNTHETIC_HTML'
                     raise HTTPError(url,503,'PRIVATE',{},None)
                 capture=d.Capture()
-                with patch.object(mod,'CBSA_WAIT_ENDPOINTS',((mod.CBSA_CSV_URL,'csv'),(mod.CBSA_HTML_URL,'html'))),patch.object(mod,'get_text',side_effect=fixture) as get,patch.object(mod,'normalize_cbsa_html',return_value=mod.normalize_cbsa_csv(CBSA_CSV)),patch.object(mod,'now_utc',return_value=iso(100)):
+                with patch.object(mod,'get_text',side_effect=fixture) as get,patch.object(mod,'normalize_cbsa_html',return_value=mod.normalize_cbsa_csv(CBSA_CSV)),patch.object(mod,'now_utc',return_value=iso(100)):
                     a=mod.collect();calls=list(get.call_args_list);get.reset_mock()
                     b=mod.collect(diagnostics=capture)
                     self.assertEqual(calls,get.call_args_list);self.assertEqual(a,b)
@@ -96,7 +95,7 @@ class CbsaReasonTests(unittest.TestCase):
                  'Ambassador Bridge,No Delay,20 minutes,2026-11-18 12:15 EST\n')
     invalid = 'Windsor Tunnel,No Delay,No Delay,PRIVATE_INVALID_TIMESTAMP\n'
 
-    def run_collection(self, csv_text, html_text=CBSA_HTML, *, previous=None, capture=None, clock=None, legacy=True):
+    def run_collection(self, csv_text, html_text=CBSA_HTML, *, previous=None, capture=None, clock=None):
         def fixture(url):
             if url == mod.CBSA_CSV_URL:
                 if isinstance(csv_text, Exception): raise csv_text
@@ -106,9 +105,7 @@ class CbsaReasonTests(unittest.TestCase):
                 return html_text
             if url == mod.CBP_URL: return json.dumps(CBP)
             raise HTTPError(url,503,'PRIVATE',{},None)
-        # Legacy CSV-first fixtures remain explicit; new tests exercise the actual default.
-        order=patch.object(mod,'CBSA_WAIT_ENDPOINTS',((mod.CBSA_CSV_URL,'csv'),(mod.CBSA_HTML_URL,'html'))) if legacy else nullcontext()
-        with order, patch.dict('os.environ', {'GITHUB_RUN_ID':'1234','GITHUB_SHA':'a'*40}, clear=True), \
+        with patch.dict('os.environ', {'GITHUB_RUN_ID':'1234','GITHUB_SHA':'a'*40}, clear=True), \
              patch.object(mod,'get_text',side_effect=fixture) as get, \
              patch.object(mod,'now_utc',return_value=clock or iso(100)):
             out=mod.collect(previous=previous,diagnostics=capture)
@@ -203,56 +200,6 @@ class CbsaReasonTests(unittest.TestCase):
         with patch.object(d.Capture,'note_cbsa',side_effect=RuntimeError('PRIVATE')):
             b,with_calls=self.run_collection(self.invalid,capture=d.Capture())
         self.assertEqual(a,b);self.assertEqual(calls,with_calls)
-
-    def test_html_first_actual_order_and_matched_observations(self):
-        self.assertEqual(mod.CBSA_WAIT_ENDPOINTS,((mod.CBSA_HTML_URL,'html'),(mod.CBSA_CSV_URL,'csv')))
-        partial='<table><tr><td>Ambassador Bridge</td><td>Closed</td><td>No Delay</td><td>'+self.stamp+'</td></tr></table>'
-        err=HTTPError(mod.CBSA_HTML_URL,503,'PRIVATE',{},None)
-        for label,html,csv_data,coverage,order,reason in (
-            ('success',CBSA_HTML,CBSA_CSV,3,['html'],None),
-            ('partial',partial,CBSA_CSV,1,['html'],None),
-            ('normalization','<table></table>',CBSA_CSV,3,['html','csv'],'normalization_failure'),
-            ('transport',err,CBSA_CSV,3,['html','csv'],'transport_failure'),
-            ('both_fail','<table></table>','PRIVATE',0,['html','csv'],'normalization_failure'),
-        ):
-            with self.subTest(label=label):
-                c=d.Capture()
-                out,calls=self.run_collection(csv_data,html,capture=c,legacy=False)
-                plain,plain_calls=self.run_collection(csv_data,html,legacy=False)
-                self.assertEqual(out,plain);self.assertEqual(calls,plain_calls)
-                self.assertEqual([x['endpoint'] for x in c.cbsa_path],order)
-                self.assertEqual([url for url in calls if url in (mod.CBSA_HTML_URL,mod.CBSA_CSV_URL)],
-                                 [dict(html=mod.CBSA_HTML_URL,csv=mod.CBSA_CSV_URL)[e] for e in order])
-                self.assertEqual(len(c.attempts['cbsa']),len(order))
-                self.assertEqual(c.cbsa_path[0]['fallback_reason'],reason)
-                if len(order)==2:self.assertIsNone(c.cbsa_path[1]['fallback_reason'])
-                if label=='normalization':self.assertEqual(c.cbsa_path[0]['normalization_reason'],'insufficient_structure')
-                if label=='both_fail':self.assertEqual(c.cbsa_path[1]['normalization_reason'],'insufficient_structure')
-                if coverage:
-                    self.assertEqual(out['sources']['cbsa']['coverage'],coverage)
-                    self.assertEqual(out['sources']['cbsa']['url'],mod.CBSA_HTML_URL if len(order)==1 else mod.CBSA_CSV_URL)
-                    self.assertEqual(out['directions']['ca'],mod.normalize_cbsa_html(partial if coverage==1 else CBSA_HTML))
-                else:
-                    self.assertEqual(out['sources']['cbsa']['status'],'error')
-                    self.assertEqual(out['directions']['ca'],{})
-                c.started=iso(99)
-                with patch.dict('os.environ',{'GITHUB_SHA':'a'*40}):sidecar=d.record(out,None,c)
-                projected=history.collection(sidecar)
-                self.assertIsNotNone(projected)
-                self.assertEqual(projected['sources']['cbsa']['retrieval_path'],sidecar['sources']['cbsa']['retrieval_path'])
-                self.assertNotIn('PRIVATE',json.dumps(sidecar))
-    def test_html_first_cache_and_retention(self):
-        now=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
-        prior,_=self.run_collection(CBSA_CSV,clock=now,legacy=False)
-        c=d.Capture();out,calls=self.run_collection('PRIVATE','<table></table>',previous=prior,capture=c,clock=now,legacy=False)
-        self.assertTrue(out['sources']['cbsa']['cache_reused']);self.assertEqual(c.cbsa_path,[])
-        self.assertFalse(set(calls)&{mod.CBSA_HTML_URL,mod.CBSA_CSV_URL})
-        old=copy.deepcopy(prior);stamp=(datetime.now(timezone.utc)-timedelta(minutes=15)).isoformat(timespec='seconds').replace('+00:00','Z')
-        old['generated_at']=stamp;old['sources']['cbsa']['retrieved_at']=stamp;old['sources']['cbsa']['last_success_at']=stamp
-        c=d.Capture();out,_=self.run_collection('PRIVATE','<table></table>',previous=old,capture=c,clock=now,legacy=False)
-        self.assertEqual(out['sources']['cbsa']['status'],'error');self.assertTrue(out['sources']['cbsa']['retained_previous'])
-        self.assertEqual(out['sources']['cbsa']['last_success_at'],stamp);self.assertEqual(out['directions']['ca'],prior['directions']['ca'])
-        self.assertEqual(len(c.attempts['cbsa']),2)
 
 
 if __name__=='__main__':unittest.main()

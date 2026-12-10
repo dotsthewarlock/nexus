@@ -40,7 +40,6 @@ EASTERN = ZoneInfo('America/Toronto')
 CBP_URL = 'https://bwt.cbp.gov/api/waittimes'
 CBSA_CSV_URL = 'https://www.cbsa-asfc.gc.ca/bwt-taf/bwt-eng.csv'
 CBSA_HTML_URL = 'https://www.cbsa-asfc.gc.ca/bwt-taf/menu-eng.html'
-CBSA_WAIT_ENDPOINTS = ((CBSA_HTML_URL, 'html'), (CBSA_CSV_URL, 'csv'))
 CBSA_HOURS_URL = 'https://www.cbsa-asfc.gc.ca/data/cbsa-offices-services-bureaux-asfc-en.json'
 DWT_URL = 'https://api.dwtunnel.com/api/traffic/conditionspublic'
 ONTARIO_511_URL = ontario_511.ENDPOINTS['ontario511'][1]
@@ -244,13 +243,13 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
             result['sources']['cbp'] = {'status': 'error', 'retrieved_at': now_utc(), 'url': CBP_URL,
                                         'error': type(exc).__name__}
 
-    # Prefer the proven official HTML table; fall back once to official CSV.
-    # Both adapters and existing partial-coverage acceptance remain unchanged.
+    # Prefer official CSV; retry using the CBSA official HTML table if it
+    # fails or changes format. This fallback is not a third-party proxy.
     if cbsa_text is None and source_policy.reuse_cached_source(result, previous, 'cbsa', 'directions', 'ca'):
         pass
     else:
         issues = []
-        candidates = CBSA_WAIT_ENDPOINTS
+        candidates = [(CBSA_CSV_URL, 'csv'), (CBSA_HTML_URL, 'html')]
         if cbsa_text is not None:
             candidates = [('fixture:cbsa', cbsa_format if cbsa_format != 'auto' else 'csv')]
         for url, mode in candidates:
@@ -290,7 +289,7 @@ def collect(cbp_text=None, cbsa_text=None, cbsa_format='auto', dwt_text=None, on
                     except Exception: pass
         if 'cbsa' not in result['sources']:
             result['sources']['cbsa'] = {'status': 'error', 'retrieved_at': now_utc(),
-                                        'url': candidates[0][0] if cbsa_text is None else CBSA_CSV_URL, 'error': '; '.join(issues)[:300]}
+                                        'url': CBSA_CSV_URL, 'error': '; '.join(issues)[:300]}
     # NEXUS posted hours are schedules, not live conditions. Use the prior
     # verified version for up to a day; do not re-fetch every 10-minute cycle.
     fixture_mode = cbp_text is not None or cbsa_text is not None
