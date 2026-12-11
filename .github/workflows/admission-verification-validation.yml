@@ -1,0 +1,76 @@
+name: Nexus admission verification synthetic acceptance
+on:
+  push:
+    branches: ['validate-admission-verification-2026-12-11']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Guard validation ref and exact two-file candidate
+        run: |
+          test "$GITHUB_REF" = "refs/heads/validate-admission-verification-2026-12-11"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "f954a5308bd7570f657dba2a41064fd9369ac61c"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/admission-verification-validation.yml"
+          git checkout --detach "f954a5308bd7570f657dba2a41064fd9369ac61c"
+          test "$(git rev-parse HEAD)" = "f954a5308bd7570f657dba2a41064fd9369ac61c"
+          test "$(git rev-parse HEAD^)" = "6146729102be310765631ee36d7f0f2d043690fa"
+          python - <<'PY'
+          import subprocess
+          changed=set(subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines())
+          assert changed=={'scripts/collection_admission.py','tests/test_collection_admission.py'}, changed
+          from scripts.collection_policy import POLICY
+          assert not POLICY['phase_discovery']['enabled']
+          PY
+          python -m compileall -q scripts tests/test_collection_admission.py
+      - name: Reproduce original exception against unchanged baseline
+        run: |
+          git worktree add --detach /tmp/nexus-baseline 6146729102be310765631ee36d7f0f2d043690fa
+          cp tests/test_collection_admission.py /tmp/nexus-baseline/tests/test_collection_admission.py
+          cd /tmp/nexus-baseline
+          set +e
+          python -m unittest discover -s tests -p 'test_collection_admission.py' -k test_transient_api_failure_recovers -v > /tmp/nexus-baseline-repro.txt 2>&1
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -F 'subprocess.CalledProcessError:' /tmp/nexus-baseline-repro.txt
+          grep -F 'FAILED (errors=1)' /tmp/nexus-baseline-repro.txt
+      - name: Admission fault injection and preserved Python regressions
+        run: |
+          python -m unittest discover -s tests -p 'test_collection_admission.py' -v
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s pilot/tests -p 'test_*.py' -v
+      - name: Scheduler and shared policy synthetic regressions
+        run: |
+          node tests/watchdog_m2c.test.cjs
+          node tests/pilot_policy.test.cjs
+      - name: Verify rejected admission blocks next shell command
+        run: |
+          python - <<'PY'
+          import pathlib, subprocess
+          from scripts import collection_admission as a
+          from unittest.mock import patch
+          from datetime import datetime, timezone
+          import os
+          env={'GITHUB_REPOSITORY':a.REPO,'GITHUB_REF':'refs/heads/main','GITHUB_RUN_ID':'99','GITHUB_SHA':'a'*40,'NEXUS_RESERVATION_ID':'5'}
+          with patch.dict(os.environ,env), patch('sys.argv',['collection_admission.py','verify']), patch.object(a,'verify_reservation',return_value=False):
+              assert a.main()==1
+          workflow=pathlib.Path('.github/workflows/publish.yml').read_text()
+          assert 'python scripts/collection_admission.py verify\n          python scripts/fetch_live.py' in workflow
+          # The existing Actions default bash -e behavior is exercised with a harmless sentinel.
+          p=subprocess.run(['bash','-e','-c','exit 1\nprintf provider-sentinel'],capture_output=True)
+          assert p.returncode==1 and b'provider-sentinel' not in p.stdout
+          PY
