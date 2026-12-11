@@ -23,7 +23,7 @@ def main():
         tmp=Path(td);root=tmp/'candidate';shutil.copytree(ROOT,root,ignore=shutil.ignore_patterns('.git','qa-artifacts','site','__pycache__'))
         fixture=snapshot();fixture['collection']={'run_id':'123456789','trigger':'local'}
         (root/'data/live.json').write_text(json.dumps(fixture))
-        block=(root/'.github/workflows/publish.yml').read_text().split('      - name: Stage static website\n        run: |\n',1)[1].split('      - uses:',1)[0]
+        block=(root/'.github/workflows/publish.yml').read_text().split('      - name: Stage static website\n',1)[1].split('\n      - ',1)[0].split('        run: |\n',1)[1]
         commands=[s.strip() for s in block.splitlines() if s.strip()];assert all(s.startswith(('mkdir -p site','cp ','touch site/')) for s in commands)
         subprocess.run(['sh','-eu','-c','\n'.join(commands)],cwd=root,check=True)
         server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(root/'site')))
