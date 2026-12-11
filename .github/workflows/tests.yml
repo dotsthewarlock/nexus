@@ -3,7 +3,7 @@ name: Nexus regression tests
 on:
   pull_request:
   push:
-    branches: [main, prep-cbsa-failure-reasons-2026-12-03, prep-diagnostic-release-2026-12-09, prep-cbsa-html-first-release-2026-12-09, validate-consolidation-cutover]
+    branches: [main, prep-cbsa-failure-reasons-2026-12-03, prep-diagnostic-release-2026-12-09, prep-cbsa-html-first-release-2026-12-09]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       NEXUS_DIAGNOSTIC_RELEASE_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/prep-diagnostic-release-2026-12-09')) && '1' || '0' }}
       NEXUS_CBSA_HTML_RELEASE_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/prep-cbsa-html-first-release-2026-12-09')) && '1' || '0' }}
       NEXUS_WATCHDOG_RELEASE_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus incident-specific watchdog recovery' || github.event.head_commit.message == 'Rollback Nexus incident-specific watchdog recovery')) && '1' || '0' }}
-      NEXUS_CONSOLIDATION_MODE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/validate-consolidation-cutover') || ((github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus AI-first consolidation' || github.event.head_commit.message == 'Rollback Nexus AI-first consolidation')) || (github.event_name == 'pull_request' && github.head_ref == 'prep-ai-first-consolidation-2026-12-10'))) && '1' || '0' }}
+      NEXUS_PHASE_ROLLBACK_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Rollback Nexus AI-first consolidation') && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # existing v4
         with:
@@ -147,37 +147,20 @@ jobs:
               assert git('hash-object','ops/cloudflare/nexus-publish-watchdog.mjs')=='85c25e5b1f0a70f0f193b09ef5e334fe5e416dfe'
           print('Exact guarded watchdog source and protected collector confirmed')
           PY
-      - name: Guard consolidation release source (synthetic only)
-        if: env.NEXUS_CONSOLIDATION_MODE == '1' && github.event_name == 'push'
+      - name: Verify exact AI-first rollback baseline (synthetic only)
+        if: env.NEXUS_PHASE_ROLLBACK_MODE == '1'
         run: |
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
           event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-          ref=os.environ['GITHUB_REF']
-          if ref=='refs/heads/validate-consolidation-cutover' or (ref=='refs/heads/main' and event.get('before')=='08572e549a5aab2d40948bed0c9b42c76c6bfd14'):
-              if ref=='refs/heads/main':
-                  assert event['head_commit']['message']=='Release Nexus AI-first consolidation'
-              base='08572e549a5aab2d40948bed0c9b42c76c6bfd14'
-              subprocess.run(['git','fetch','--depth=1','origin',base],check=True)
-              changed=set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
-              assert changed=={'.github/workflows/tests.yml','pilot/tests/m3_acceptance.py','tests/diagnostics_origin_qa.py','CHECKPOINT.md'},changed
-          else:
-              assert os.environ['GITHUB_REF']=='refs/heads/main'
-              assert event['head_commit']['message']=='Release Nexus AI-first consolidation'
-              assert event['before']=='fcaac36560b7e38744b16c91e89a6e9d61248be0'
+          assert os.environ['GITHUB_REF']=='refs/heads/main'
+          assert event['before']=='08572e549a5aab2d40948bed0c9b42c76c6bfd14'
+          assert event['head_commit']['message']=='Rollback Nexus AI-first consolidation'
           assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==os.environ['GITHUB_SHA']
-          expected={'policy.json':'8114d93a81283b2ee317e0d9e81f5df0709360ac','ops/cloudflare/nexus-publish-watchdog.mjs':'ae286aa6bed3fd7f2056787d60a19fdd68f7597d','scripts/fetch_live.py':'5a8011e79d8f7c1474e046b21438809f9c3020b5','scripts/collection_admission.py':'0340cbb26d7c3335ef050154ed2ea3d5aaf89907','scripts/collection_budget.py':'a43197dc3f35a2ac7505e0ea13684bee187c62fd'}
-          assert all(subprocess.check_output(['git','hash-object',p],text=True).strip()==sha for p,sha in expected.items())
-          print('Guarded consolidation source and policy verified; synthetic validation only')
-          PY
-      - name: Read exact phase configuration for validation safety
-        run: |
-          python - <<'PY'
-          from scripts.collection_policy import POLICY
-          import os
-          with open(os.environ['GITHUB_ENV'],'a') as f:
-              f.write('NEXUS_PHASE_MODE='+('1' if POLICY['phase_discovery']['enabled'] else '0')+'\n')
+          assert subprocess.check_output(['git','hash-object','scripts/fetch_live.py'],text=True).strip()=='ee71320a971f8dd079d31f84a4607ce3cf980a52'
+          assert subprocess.check_output(['git','hash-object','ops/cloudflare/nexus-publish-watchdog.mjs'],text=True).strip()=='65e6c22e0b18de7d6ac0725c9cc6cdd38a2d577a'
+          print('Exact rollback collector and Worker restored; no provider probe')
           PY
       - name: Cheap diagnostics preflight
         run: |
@@ -224,16 +207,16 @@ jobs:
       - name: M3 rebuilt presentation actual-origin, accessibility and baseline provider acceptance
         timeout-minutes: 7
         env:
-          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ (env.NEXUS_PHASE_MODE == '1' || env.NEXUS_CONSOLIDATION_MODE == '1' || env.NEXUS_WATCHDOG_RELEASE_MODE == '1' || env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || ((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history'))))) && '1' || '0' }}
+          NEXUS_REUSE_PROVIDER_EVIDENCE: ${{ (env.NEXUS_PHASE_ROLLBACK_MODE == '1' || env.NEXUS_WATCHDOG_RELEASE_MODE == '1' || env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || ((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history'))))) && '1' || '0' }}
         run: python pilot/tests/m3_acceptance.py
       - name: Diagnostics actual-origin acceptance (synthetic only)
         timeout-minutes: 3
         run: python tests/diagnostics_origin_qa.py
       - name: D1-D3 unchanged upstream evidence reuse
-        if: env.NEXUS_PHASE_MODE == '1' || env.NEXUS_CONSOLIDATION_MODE == '1' || env.NEXUS_WATCHDOG_RELEASE_MODE == '1' || env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || (github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))
+        if: env.NEXUS_PHASE_ROLLBACK_MODE == '1' || env.NEXUS_WATCHDOG_RELEASE_MODE == '1' || env.NEXUS_CBSA_HTML_RELEASE_MODE == '1' || env.NEXUS_DIAGNOSTIC_RELEASE_MODE == '1' || env.NEXUS_CBSA_RELEASE_MODE == '1' || (github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))
         run: echo 'Unchanged live provider and collector connectivity evidence from run 47034225889; no additional validation probes authorized for this D5/camera release.'
       - name: Candidate live collector connectivity (no private credentials)
-        if: ${{ env.NEXUS_PHASE_MODE != '1' && env.NEXUS_CONSOLIDATION_MODE != '1' && env.NEXUS_WATCHDOG_RELEASE_MODE != '1' && env.NEXUS_CBSA_HTML_RELEASE_MODE != '1' && env.NEXUS_DIAGNOSTIC_RELEASE_MODE != '1' && env.NEXUS_CBSA_RELEASE_MODE != '1' && !((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))) }}
+        if: ${{ env.NEXUS_PHASE_ROLLBACK_MODE != '1' && env.NEXUS_WATCHDOG_RELEASE_MODE != '1' && env.NEXUS_CBSA_HTML_RELEASE_MODE != '1' && env.NEXUS_DIAGNOSTIC_RELEASE_MODE != '1' && env.NEXUS_CBSA_RELEASE_MODE != '1' && !((github.event_name == 'pull_request' && (github.head_ref == 'prototype/nexus-d13-v031' || github.head_ref == 'prototype/nexus-d5-diagnostics' || (github.head_ref == 'prototype/nexus-d5-public-history' && github.event.pull_request.base.sha == '46d87a335ae4f785e5a381e03e06e54b53d97c15'))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && ((github.event.before == 'e912a3ea76650877f73dbf8b9801046620d13ddd' && github.event.head_commit.message == 'Release Nexus camera 2x and D5 diagnostic refinement') || (github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history')))) }}
         timeout-minutes: 5
         run: |
           python scripts/fetch_live.py --output /tmp/nexus-release-probe.json

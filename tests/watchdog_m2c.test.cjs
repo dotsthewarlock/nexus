@@ -1,1 +1,1 @@
-(async()=>{const fs=require('node:fs');const {exercise,phaseExercise}=await import('./watchdog-fixtures.mjs');const raw=fs.readFileSync('policy.json','utf8');await exercise(raw);await phaseExercise(raw)})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{const {exercise}=await import('./watchdog-fixtures.mjs');await exercise()})().catch(e=>{console.error(e);process.exitCode=1});

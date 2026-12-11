@@ -8,10 +8,6 @@ import json
 import re
 from hashlib import sha256
 from zoneinfo import ZoneInfo
-try:
-    from scripts.collection_policy import CACHE_MINUTES
-except ModuleNotFoundError:
-    from collection_policy import CACHE_MINUTES
 
 UTC=timezone.utc
 IDS=('ambassador','tunnel','gordie')
@@ -169,7 +165,7 @@ def reusable_hours(data, now):
     records=data.get('supplemental',{}).get('cbsa_nexus_hours')
     if src.get('status')!='ok' or src.get('retained_previous') or not isinstance(records,dict) or not records:
         return None
-    if age(src.get('last_success_at') or src.get('retrieved_at'),now)>=CACHE_MINUTES['cbsa_hours']: return None
+    if age(src.get('last_success_at') or src.get('retrieved_at'),now)>=1440: return None
     return {'source':{**src,'cache_reused':True},'records':records}
 
 

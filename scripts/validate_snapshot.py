@@ -28,8 +28,7 @@ def validate(data, now=None):
         require(isinstance(data.get(name),dict),'Missing '+name+' object')
     for key,src in data['sources'].items():
         require(isinstance(src,dict) and src.get('status') in SOURCE_STATES,'Invalid source status: '+key)
-        require('policy_deferred' not in src or src['policy_deferred'] is True and src['status']=='error','Invalid deferred source: '+key)
-        timestamp(src.get('retrieved_at'),key+' retrieval',src['status'] in ('ok','error') and src.get('policy_deferred') is not True)
+        timestamp(src.get('retrieved_at'),key+' retrieval',src['status'] in ('ok','error'))
         timestamp(src.get('last_success_at'),key+' last success',src.get('retained_previous') is True)
         require(not(src.get('retained_previous') and src['status']!='error'),'Retained source must remain error: '+key)
         if 'coverage' in src: require(type(src['coverage']) is int and src['coverage']>=0,'Invalid coverage: '+key)

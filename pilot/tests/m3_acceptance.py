@@ -14,7 +14,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
  def log_message(self,*args):pass
 
 def stage(src,target,data):
- block=(src/'.github/workflows/publish.yml').read_text().split('      - name: Stage static website\n',1)[1].split('\n      - ',1)[0].split('        run: |\n',1)[1]
+ block=(src/'.github/workflows/publish.yml').read_text().split('      - name: Stage static website\n        run: |\n',1)[1].split('      - uses:',1)[0]
  commands=[s.strip() for s in block.splitlines() if s.strip()]
  assert all(s.startswith(('mkdir -p site','cp ','touch site/')) for s in commands)
  (src/'data/live.json').write_text(json.dumps(data))
