@@ -37,8 +37,8 @@ def stamp(v):
 def positive(x):
     return type(x) is int and x>0
 
-def api(path):
-    raw=subprocess.run(['gh','api',path],check=True,capture_output=True,timeout=10).stdout
+def api(path, timeout=10):
+    raw=subprocess.run(['gh','api',path],check=True,capture_output=True,timeout=timeout).stdout
     if len(raw)>2_000_000:
         raise ValueError('API response bound')
     return json.loads(raw)
@@ -188,12 +188,61 @@ def verify(row,artifact_id,run_id,revision,now):
     age=(now-stamp(row.get('created_at'))).total_seconds()
     return 0<=age<=START_WINDOW
 
-def verify_reservation(artifact_id,run_id,revision,get=api,clock=lambda:datetime.now(UTC)):
-    for i in range(4):
-        rows=reservation_list(get)
-        matches=[r for r in rows if r['id']==artifact_id]
-        if len(matches)==1 and verify(matches[0],artifact_id,run_id,revision,clock()): return True
-        if i<3: time.sleep(2)
+def verify_reservation(artifact_id,run_id,revision,get=api,clock=lambda:datetime.now(UTC),
+                       monotonic=None,sleep=None):
+    """Retry only bounded verification reads; never reuse partial history."""
+    monotonic = monotonic or time.monotonic
+    sleep = sleep or time.sleep
+    deadline = monotonic() + START_WINDOW
+
+    def report(attempt, reason):
+        # Fixed codes only; API output and exception text may be sensitive.
+        print(f'Nexus admission verification: attempt={attempt} reason={reason}')
+
+    if (not positive(artifact_id) or not positive(run_id) or
+            not isinstance(revision,str) or len(revision)!=40 or
+            any(c not in '0123456789abcdef' for c in revision)):
+        report(0,'reservation_identity_invalid')
+        return False
+
+    def bounded_get(path):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError('verification deadline')
+        return api(path, timeout=min(10,remaining)) if get is api else get(path)
+
+    for attempt in range(1,5):
+        if monotonic() >= deadline:
+            report(attempt,'verification_deadline')
+            return False
+        try:
+            rows = reservation_list(bounded_get)
+        except (OSError,subprocess.SubprocessError):
+            report(attempt,'api_unavailable')
+        except (ValueError,KeyError,TypeError,AttributeError):
+            report(attempt,'history_inconsistent')
+        else:
+            if monotonic() >= deadline:
+                report(attempt,'verification_deadline')
+                return False
+            matches = [r for r in rows if r['id']==artifact_id]
+            if matches:
+                row = matches[0]  # reservation_list rejects duplicate IDs.
+                now = clock()
+                if verify(row,artifact_id,run_id,revision,now):
+                    return True
+                if row['expired'] or not 0 <= (now-stamp(row['created_at'])).total_seconds() <= START_WINDOW:
+                    report(attempt,'reservation_expired')
+                else:
+                    report(attempt,'reservation_identity_invalid')
+                return False
+            report(attempt,'reservation_not_visible')
+        if attempt < 4:
+            if deadline-monotonic() <= 2:
+                report(attempt,'verification_deadline')
+                return False
+            sleep(2)
+    report(4,'verification_exhausted')
     return False
 
 def main():

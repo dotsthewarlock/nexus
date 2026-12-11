@@ -3,6 +3,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import Mock, patch
+import subprocess
 from scripts import collection_admission as a, collection_policy as p
 
 NOW=datetime(2026,12,10,18,0,tzinfo=timezone.utc)
@@ -64,3 +66,93 @@ class CollectionAdmissionTests(TestCase):
         self.assertFalse(a.verify(row(61),5,99,'a'*40,NOW))
         self.assertFalse(a.verify(row(1),6,99,'a'*40,NOW))
         self.assertFalse(a.verify(row(1),5,100,'a'*40,NOW))
+
+    def test_transient_api_failure_recovers(self):
+        # Run against the original baseline to reproduce the uncaught error.
+        get=Mock(side_effect=[subprocess.CalledProcessError(1,['gh','api'],stderr=b'private payload'),
+                              {'total_count':1,'artifacts':[row(1)]}])
+        with patch.object(a.time,'sleep') as sleep, patch('builtins.print') as log:
+            self.assertTrue(a.verify_reservation(5,99,'a'*40,get,lambda:NOW))
+        self.assertEqual(get.call_count,2)
+        sleep.assert_called_once_with(2)
+        self.assertEqual(log.call_args_list[0].args,('Nexus admission verification: attempt=1 reason=api_unavailable',))
+        self.assertNotIn('private payload',str(log.call_args_list))
+
+    def test_complete_history_retried_from_page_one(self):
+        records=[row(1000,rid=100+i,aid=1000+i) for i in range(100)]
+        responses=[{'total_count':101,'artifacts':records},
+                   {'total_count':102,'artifacts':[row(1)]},
+                   {'total_count':101,'artifacts':records},
+                   {'total_count':101,'artifacts':[row(1)]}]
+        get=Mock(side_effect=responses); sleep=Mock()
+        self.assertTrue(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:0,sleep))
+        self.assertEqual([c.args[0].split('page=')[-1] for c in get.call_args_list],['1','2','1','2'])
+        sleep.assert_called_once_with(2)
+
+    def test_missing_then_visible(self):
+        get=Mock(side_effect=[{'total_count':0,'artifacts':[]},{'total_count':1,'artifacts':[row(1)]}])
+        sleep=Mock()
+        self.assertTrue(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:0,sleep))
+        sleep.assert_called_once_with(2)
+
+    def test_persistent_verification_failures(self):
+        for result in (OSError('private payload'), {'total_count':1,'artifacts':[]},
+                       {'total_count':2,'artifacts':[row(1),row(1)]},
+                       {'total_count':0,'artifacts':[]}):
+            with self.subTest(result=type(result).__name__):
+                get=Mock(side_effect=result) if isinstance(result,Exception) else Mock(return_value=result)
+                sleep=Mock()
+                with patch('builtins.print') as log:
+                    self.assertFalse(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:0,sleep))
+                self.assertEqual(get.call_count,4)
+                self.assertEqual(sleep.call_count,3)
+                self.assertEqual(log.call_args.args,('Nexus admission verification: attempt=4 reason=verification_exhausted',))
+                self.assertNotIn('private payload',str(log.call_args_list))
+
+    def test_terminal_identity_and_age(self):
+        wrong_revision=row(1); wrong_revision['workflow_run']['head_sha']='b'*40
+        for bad in (row(1,rid=100),wrong_revision,row(1,expired=True),row(61),row(-1)):
+            get=Mock(return_value={'total_count':1,'artifacts':[bad]}); sleep=Mock()
+            self.assertFalse(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:0,sleep))
+            self.assertEqual(get.call_count,1)
+            sleep.assert_not_called()
+        get=Mock(return_value={'total_count':1,'artifacts':[row(60)]})
+        self.assertTrue(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:0,Mock()))
+        for aid,rid,rev in ((0,99,'a'*40),(5,0,'a'*40),(5,99,'invalid')):
+            get=Mock()
+            self.assertFalse(a.verify_reservation(aid,rid,rev,get,lambda:NOW,lambda:0,Mock()))
+            get.assert_not_called()
+
+    def test_deadline_rejects_late_complete_read(self):
+        elapsed=[0]
+        def get(path):
+            elapsed[0]=60
+            return {'total_count':1,'artifacts':[row(1)]}
+        sleep=Mock()
+        self.assertFalse(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,lambda:elapsed[0],sleep))
+        sleep.assert_not_called()
+
+    def test_deadline_bounds_each_api_page(self):
+        elapsed=[0]; calls=[]
+        records=[row(1000,rid=100+i,aid=1000+i) for i in range(100)]
+        def get(path,timeout):
+            calls.append(timeout)
+            elapsed[0]=55 if len(calls)==1 else 60
+            return {'total_count':101,'artifacts':records if len(calls)==1 else [row(1)]}
+        with patch.object(a,'api',side_effect=get) as api:
+            self.assertFalse(a.verify_reservation(5,99,'a'*40,api,lambda:NOW,lambda:elapsed[0],Mock()))
+        self.assertEqual(calls,[10,5])
+
+    def test_deadline_stops_between_pages(self):
+        elapsed=[0]; records=[row(1000,rid=100+i,aid=1000+i) for i in range(100)]
+        def get(path):
+            elapsed[0]=59
+            return {'total_count':101,'artifacts':records}
+        get=Mock(side_effect=get)
+        # Time advances between pages; no second read or retry is allowed.
+        def monotonic():
+            if elapsed[0]==59:
+                elapsed[0]=60
+            return elapsed[0]
+        self.assertFalse(a.verify_reservation(5,99,'a'*40,get,lambda:NOW,monotonic,Mock()))
+        self.assertEqual(get.call_count,1)
