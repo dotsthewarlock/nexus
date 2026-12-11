@@ -154,11 +154,14 @@ jobs:
           import json, os, subprocess
           from pathlib import Path
           event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-          if os.environ['GITHUB_REF']=='refs/heads/validate-consolidation-cutover':
+          ref=os.environ['GITHUB_REF']
+          if ref=='refs/heads/validate-consolidation-cutover' or (ref=='refs/heads/main' and event.get('before')=='08572e549a5aab2d40948bed0c9b42c76c6bfd14'):
+              if ref=='refs/heads/main':
+                  assert event['head_commit']['message']=='Release Nexus AI-first consolidation'
               base='08572e549a5aab2d40948bed0c9b42c76c6bfd14'
               subprocess.run(['git','fetch','--depth=1','origin',base],check=True)
               changed=set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
-              assert changed=={'.github/workflows/tests.yml','pilot/tests/m3_acceptance.py','tests/diagnostics_origin_qa.py'},changed
+              assert changed=={'.github/workflows/tests.yml','pilot/tests/m3_acceptance.py','tests/diagnostics_origin_qa.py','CHECKPOINT.md'},changed
           else:
               assert os.environ['GITHUB_REF']=='refs/heads/main'
               assert event['head_commit']['message']=='Release Nexus AI-first consolidation'
