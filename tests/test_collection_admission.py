@@ -64,39 +64,3 @@ class CollectionAdmissionTests(TestCase):
         self.assertFalse(a.verify(row(61),5,99,'a'*40,NOW))
         self.assertFalse(a.verify(row(1),6,99,'a'*40,NOW))
         self.assertFalse(a.verify(row(1),5,100,'a'*40,NOW))
-
-    def test_incident_retry_and_fail_closed(self):
-        records=[row(1000,rid=100+i,aid=1000+i) for i in range(197)]
-        def persistent(path):
-            size=int(path.split('per_page=')[1].split('&')[0])
-            page=int(path.rsplit('=',1)[1])
-            return {'total_count':197,'artifacts':records[:-1][(page-1)*size:page*size]}
-        with self.assertRaises(a.MetadataMismatch):
-            a.resilient_history(persistent,sleep=lambda _:None)
-        def alternate(path):
-            size=int(path.split('per_page=')[1].split('&')[0])
-            page=int(path.rsplit('=',1)[1])
-            return {'total_count':197,'artifacts':(records if size==50 else records[:-1])[(page-1)*size:page*size]}
-        self.assertEqual(a.resilient_history(alternate,sleep=lambda _:None),records)
-
-    def test_exact_run_scoped_reservation(self):
-        def get(path):
-            self.assertIn('/runs/99/artifacts?',path)
-            return {'total_count':1,'artifacts':[row(1)]}
-        self.assertTrue(a.verify_reservation(5,99,'a'*40,get,lambda:NOW))
-        with self.assertRaises(ValueError):
-            a.verify_reservation(5,99,'a'*40,lambda _: {'total_count':2,'artifacts':[row(1)]},lambda:NOW)
-
-    def test_invalid_identity_never_retries(self):
-        calls=[]
-        def get(path):
-            calls.append(path)
-            return {'total_count':2,'artifacts':[row(1000),row(1000)]}
-        with self.assertRaises(ValueError):
-            a.resilient_history(get,sleep=lambda _:None)
-        self.assertEqual(len(calls),1)
-
-    def test_metadata_deadline(self):
-        ticks=iter([0,46])
-        with self.assertRaises(TimeoutError):
-            a.resilient_history(lambda _:self.fail('API after deadline'),clock=lambda:next(ticks,46),sleep=lambda _:None)

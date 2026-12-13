@@ -195,15 +195,6 @@ jobs:
           if test -f site/data/capture-history.json; then
             python scripts/capture_history.py verify site/data/capture-history.json
           fi
-      - name: Archive operational diagnostics (best effort)
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: nexus-operations-${{ github.run_id }}-${{ github.run_attempt }}
-          path: /tmp/nexus-operations.jsonl
-          if-no-files-found: ignore
-          retention-days: 30
       - name: Archive sanitized collection diagnostics (best effort)
         if: always() && steps.admission.outputs.admitted == 'true'
         continue-on-error: true
