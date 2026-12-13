@@ -21,13 +21,12 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor 6146729102be310765631ee36d7f0f2d043690fa HEAD
           git diff --exit-code 6146729102be310765631ee36d7f0f2d043690fa HEAD -- policy.json scripts/fetch_live.py scripts/collection_budget.py ops/cloudflare
-          git diff --name-only 6146729102be310765631ee36d7f0f2d043690fa HEAD | grep -vE '^(scripts/(collection_admission|operations_diagnostics|verify_publication)\.py|tests/test_(collection_admission|operations_diagnostics)\.py|\.github/workflows/(publish|tests|e21-validation)\.yml|README\.md|AGENTS\.md|CHECKPOINT\.md)
-      - name: Hosted synthetic collector regression
-        run: |
-          python -m unittest discover -s tests -p 'test_*.py' -v
-          python -m unittest discover -s pilot/tests -p 'test_*.py' -v
- > /tmp/unexpected || true
-          test ! -s /tmp/unexpected
+          python - <<'PY'
+          import subprocess
+          changed=set(subprocess.check_output(['git','diff','--name-only','6146729102be310765631ee36d7f0f2d043690fa','HEAD'],text=True).splitlines())
+          allowed={'scripts/collection_admission.py','scripts/operations_diagnostics.py','scripts/verify_publication.py','tests/test_collection_admission.py','tests/test_operations_diagnostics.py','.github/workflows/publish.yml','.github/workflows/tests.yml','.github/workflows/e21-validation.yml','README.md','AGENTS.md','CHECKPOINT.md'}
+          assert changed <= allowed, changed-allowed
+          PY
           python -m compileall -q scripts
       - name: Hosted synthetic collector regression
         run: |
