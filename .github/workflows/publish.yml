@@ -32,7 +32,7 @@ jobs:
   publish:
     # Reserved release/rollback markers suppress only main push collections.
     # Identity enforcement is separate; ordinary schedule and recovery runs remain unchanged.
-    if: ${{ !((github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus incident-specific watchdog recovery' || github.event.head_commit.message == 'Rollback Nexus incident-specific watchdog recovery')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus AI-first consolidation' || github.event.head_commit.message == 'Rollback Nexus AI-first consolidation'))) }}
+    if: ${{ !((github.event_name == 'push' && github.event.before == '46d87a335ae4f785e5a381e03e06e54b53d97c15' && github.event.head_commit.message == 'Release Nexus D5 allowlisted diagnostic history') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA failure reason diagnostics' || github.event.head_commit.message == 'Rollback Nexus CBSA failure reason diagnostics')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus diagnostic evidence integrity' || github.event.head_commit.message == 'Rollback Nexus diagnostic evidence integrity')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus CBSA HTML-first retrieval' || github.event.head_commit.message == 'Rollback Nexus CBSA HTML-first retrieval')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus incident-specific watchdog recovery' || github.event.head_commit.message == 'Rollback Nexus incident-specific watchdog recovery')) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && (github.event.head_commit.message == 'Release Nexus AI-first consolidation' || github.event.head_commit.message == 'Rollback Nexus AI-first consolidation' || github.event.head_commit.message == 'Release Nexus E2.1' || github.event.head_commit.message == 'Rollback Nexus E2.1'))) }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -195,6 +195,15 @@ jobs:
           if test -f site/data/capture-history.json; then
             python scripts/capture_history.py verify site/data/capture-history.json
           fi
+      - name: Archive operational diagnostics (best effort)
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexus-operations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/nexus-operations.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
       - name: Archive sanitized collection diagnostics (best effort)
         if: always() && steps.admission.outputs.admitted == 'true'
         continue-on-error: true

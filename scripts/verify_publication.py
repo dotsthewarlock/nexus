@@ -12,6 +12,10 @@ import sys
 import time
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
+try:
+    from scripts import operations_diagnostics as ops
+except ModuleNotFoundError:
+    import operations_diagnostics as ops
 
 MAX_RESPONSE_BYTES = 1_500_000
 DASHBOARD_ASSETS = ('dashboard.css', 'dashboard.js', 'decision.js',
@@ -78,18 +82,32 @@ def verify(expected_snapshot, expected_html, snapshot_url, html_url, run_id,
         asset_targets.append((name, expected, cache_busted_url(urljoin(html_url, name), run_id)))
     last_reason = 'Unconfirmed'
     for attempt in range(1, attempts + 1):
+        observed_at=None
+        attempt_started=time.monotonic()
         try:
-            check_snapshot(expected_snapshot, fetch(snapshot_target))
+            served=fetch(snapshot_target)
+            try:
+                observed=json.loads(served.decode('utf-8-sig'))
+                observed_at=observed.get('generated_at') if isinstance(observed,dict) else None
+            except (UnicodeError,ValueError):
+                observed_at=None
+            check_snapshot(expected_snapshot, served)
             check_html(expected_html, fetch(html_target))
             for name, expected, target in asset_targets:
                 if fetch(target) != expected:
                     raise ValueError(f'Published {name} differs from staged asset')
             reason = ('Both published files and all requested dashboard assets match the staged build'
                       if asset_targets else 'Both published files match the staged build')
+            ops.emit('publication','public_identity_matched',verified=True,attempts=attempt,expected_snapshot_at=expected_snapshot.get('generated_at'),observed_snapshot_at=observed_at,elapsed_ms=round((time.monotonic()-attempt_started)*1000))
             return True, attempt, reason
         except (OSError, ValueError, TimeoutError) as exc:
             # Do not print raw exception text, which might include URLs or data.
             last_reason = 'Public fetch failed' if isinstance(exc, OSError) else str(exc)
+            code=('public_fetch_failed' if isinstance(exc,OSError) else
+                  'snapshot_generation_mismatch' if last_reason=='Published snapshot has a different generation time' else
+                  'snapshot_content_mismatch' if last_reason=='Published snapshot differs from the staged data' else
+                  'public_identity_mismatch')
+            ops.emit('publication',code,verified=False,attempts=attempt,expected_snapshot_at=expected_snapshot.get('generated_at'),observed_snapshot_at=observed_at,elapsed_ms=round((time.monotonic()-attempt_started)*1000))
         if attempt < attempts:
             sleep(pause_seconds)
     return False, attempts, last_reason

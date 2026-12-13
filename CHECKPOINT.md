@@ -1,3 +1,7 @@
+# Release snapshot — not current operational authority
+
+See [living checkpoint](https://github.com/dotsthewarlock/nexus/blob/checkpoint-e2-closeout/CHECKPOINT.md). Historical record below retained; E2.1 candidate changes are not deployed. G8 HOLD.
+
 # Nexus — authoritative continuation
 
 P0 reliable 11-minute phase-diverse collection; P1 AI-first development consolidation. Production exact phase-inactive candidate 08572e549a5aab2d40948bed0c9b42c76c6bfd14 was promoted 2026-12-11T03:41:35Z from fcaac36560b7e38744b16c91e89a6e9d61248be0; hosted acceptance 48615685008. Worker v10 e8862a4f-97e8-4f8c-86ce-c61236631370 deployed 100% at 03:41:41Z with matching code and policy; one-minute cron configured 03:41:42Z. Original v9 a872584e-d959-4f4a-b0c5-1ebce622f42d and guarded rollback 655e72f3b5cf6263da1034eb893e4b2bd624d3cf preserved. Capture Lab v0.6.3 deployed on 081fe2ee9a80a71341f994002826f6ef823d3258; E1 active, E2/E3 planned. Existing phase research 69185888a6900ed18145985ddbb2d1e20a53ca77 is evidence, not active policy.

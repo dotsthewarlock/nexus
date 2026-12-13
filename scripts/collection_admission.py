@@ -13,10 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 try:
     from scripts.collection_policy import COLLECTION, POLICY
-    from scripts import collection_budget
+    from scripts import collection_budget, operations_diagnostics as ops
 except ModuleNotFoundError:
     from collection_policy import COLLECTION, POLICY
     import collection_budget
+    import operations_diagnostics as ops
 
 NAME='nexus-collection-admission-v1'
 REPO='dotsthewarlock/nexus'
@@ -37,28 +38,57 @@ def stamp(v):
 def positive(x):
     return type(x) is int and x>0
 
-def api(path):
-    raw=subprocess.run(['gh','api',path],check=True,capture_output=True,timeout=10).stdout
+def api(path,timeout=10):
+    raw=subprocess.run(['gh','api',path],check=True,capture_output=True,timeout=timeout).stdout
     if len(raw)>2_000_000:
         raise ValueError('API response bound')
     return json.loads(raw)
 
-def reservation_list(get=api):
+class MetadataMismatch(ValueError):
+    """Retryable count/scan inconsistency, never an identity exception."""
+
+def reservation_list(get=api,page_size=100):
     rows=[]; total=None; ids=set()
     for page in range(1,MAX_PAGES+1):
-        data=get(f'/repos/{REPO}/actions/artifacts?name={NAME}&per_page=100&page={page}')
+        data=get(f'/repos/{REPO}/actions/artifacts?name={NAME}&per_page={page_size}&page={page}')
         n,a=data.get('total_count'),data.get('artifacts')
-        if type(n) is not int or not 0<=n<=MAX_PAGES*100 or not isinstance(a,list):
+        if type(n) is not int or not 0<=n<=MAX_PAGES*page_size or not isinstance(a,list):
             raise ValueError('reservation history bound')
         if total is None: total=n
-        if n!=total or len(a)!=min(100,total-len(rows)):
-            raise ValueError('reservation history changed')
+        if n!=total or len(a)!=min(page_size,total-len(rows)):
+            ops.emit('metadata','reservation_page_count_mismatch',page=page,page_size=page_size,
+                     reported_total=n,expected_rows=min(page_size,total-len(rows)),received_rows=len(a))
+            raise MetadataMismatch('reservation history changed')
         for r in a:
+            if not isinstance(r,dict): raise ValueError('reservation identity')
             w=r.get('workflow_run')
-            if r.get('name')!=NAME or not positive(r.get('id')) or r['id'] in ids or not isinstance(w,dict) or not positive(w.get('id')) or w.get('head_branch')!='main' or type(r.get('expired')) is not bool:
+            if r.get('name')!=NAME or not positive(r.get('id')) or r['id'] in ids or not isinstance(w,dict) or not positive(w.get('id')) or w.get('head_branch')!='main' or not isinstance(w.get('head_sha'),str) or not ops.SHA.fullmatch(w['head_sha']) or type(r.get('expired')) is not bool:
+                ops.emit('metadata','reservation_identity_invalid',page=page,duplicate_count=int(r.get('id') in ids) if positive(r.get('id')) else 0)
                 raise ValueError('reservation identity')
             stamp(r.get('created_at'));ids.add(r['id']);rows.append(r)
         if len(rows)==total: return rows
+    raise ValueError('incomplete reservation history')
+
+def resilient_history(get=api,clock=time.monotonic,sleep=time.sleep):
+    """Re-scan with alternate pagination; only a complete strict scan is accepted.
+    An incomplete repeated result is not independent proof of rolling coverage.
+    """
+    start=clock(); deadline=start+45
+    def bounded(path):
+        remaining=deadline-clock()
+        if remaining<=0: raise TimeoutError('metadata deadline')
+        return api(path,timeout=min(10,remaining)) if get is api else get(path)
+    for scan,size in enumerate((100,50,100),1):
+        try:
+            rows=reservation_list(bounded,size)
+            ops.emit('metadata','reservation_history_complete',scan=scan,page_size=size,
+                     reservation_count=len(rows),elapsed_ms=round((clock()-start)*1000))
+            return rows
+        except (MetadataMismatch,subprocess.TimeoutExpired,TimeoutError) as exc:
+            ops.emit('metadata','metadata_timeout' if not isinstance(exc,MetadataMismatch) else 'metadata_scan_inconsistent',
+                     scan=scan,page_size=size,elapsed_ms=round((clock()-start)*1000))
+            if scan==3 or deadline-clock()<=2: raise
+            sleep(2)
     raise ValueError('incomplete reservation history')
 
 def last_collection(run_id,get=api,require_first_attempt=False):
@@ -145,7 +175,7 @@ def prior_snapshot(path):
         return None
 
 def plan(previous,marker,output,run_id,now,get=api,load=collection_budget.archive):
-    rows=reservation_list(get)
+    rows=reservation_list(get) if POLICY['phase_discovery']['enabled'] else resilient_history(get)
     prior=prior_snapshot(previous)
     at=stamp(prior['generated_at']) if prior else None
     reason=collection_budget.phase_admission(POLICY,now,at,os.environ.get('GITHUB_EVENT_NAME',''),
@@ -161,6 +191,7 @@ def plan(previous,marker,output,run_id,now,get=api,load=collection_budget.archiv
     if reason=='admitted':
         phase=POLICY['phase_discovery']['enabled']
         history,coverage,last=collection_budget.journal(rows,now,strict=phase,load=load)
+        ops.emit('journal','journal_reconciled' if last is not None else 'journal_conservative_fallback',coverage_since=coverage.isoformat(),reservation_count=len(history))
         streak=credits=last_credit=0
         if phase:
             health=collection_budget.prior_phase_health(last,get,collection_budget.outcome_archive,lambda rid:last_collection(rid,get,require_first_attempt=True),POLICY,now)
@@ -178,21 +209,35 @@ def plan(previous,marker,output,run_id,now,get=api,load=collection_budget.archiv
                 'trial_start':POLICY['phase_discovery']['trial_start'],'phase_credits':credits,'phase_last_credit':last_credit})+'\n',encoding='utf-8')
     with open(output,'a',encoding='utf-8') as out:
         out.write('admitted='+('true' if reason=='admitted' else 'false')+'\n')
+    ops.emit('admission',reason,provider_eligible=reason=='admitted')
     print('Nexus admission: '+reason)
     return 1 if reason=='history_unknown' else 0
 
 def verify(row,artifact_id,run_id,revision,now):
-    w=row.get('workflow_run',{})
+    if not isinstance(row,dict) or not isinstance(row.get('workflow_run'),dict): return False
+    w=row['workflow_run']
     if row.get('id')!=artifact_id or row.get('name')!=NAME or row.get('expired') is not False or w.get('id')!=run_id or w.get('head_branch')!='main' or w.get('head_sha')!=revision:
         return False
     age=(now-stamp(row.get('created_at'))).total_seconds()
     return 0<=age<=START_WINDOW
 
 def verify_reservation(artifact_id,run_id,revision,get=api,clock=lambda:datetime.now(UTC)):
+    if POLICY['phase_discovery']['enabled']:
+        for i in range(4):
+            rows=reservation_list(get)
+            matches=[r for r in rows if r['id']==artifact_id]
+            if len(matches)==1 and verify(matches[0],artifact_id,run_id,revision,clock()): return True
+            if i<3: time.sleep(2)
+        return False
+    # Admission already proved the rolling history under serialized publisher.
+    # Verify the exact new artifact against its own complete run-scoped listing.
     for i in range(4):
-        rows=reservation_list(get)
-        matches=[r for r in rows if r['id']==artifact_id]
-        if len(matches)==1 and verify(matches[0],artifact_id,run_id,revision,clock()): return True
+        data=get(f'/repos/{REPO}/actions/runs/{run_id}/artifacts?name={NAME}&per_page=100')
+        rows=data.get('artifacts')
+        if not isinstance(rows,list) or data.get('total_count')!=len(rows) or len(rows)>1:
+            raise ValueError('reservation identity')
+        if len(rows)==1 and verify(rows[0],artifact_id,run_id,revision,clock()): return True
+        if rows and (not isinstance(rows[0],dict) or rows[0].get('id')!=artifact_id): raise ValueError('reservation identity')
         if i<3: time.sleep(2)
     return False
 
@@ -202,6 +247,7 @@ def main():
     p.add_argument('--previous',default='/tmp/nexus-previous.json')
     p.add_argument('--marker',default='/tmp/nexus-admission.json')
     args=p.parse_args()
+    started=time.monotonic()
     try:
         if os.environ['GITHUB_REPOSITORY']!=REPO or os.environ['GITHUB_REF']!='refs/heads/main':
             raise ValueError('publisher scope')
@@ -210,9 +256,16 @@ def main():
             return plan(args.previous,args.marker,os.environ['GITHUB_OUTPUT'],rid,datetime.now(UTC))
         aid=int(os.environ['NEXUS_RESERVATION_ID'])
         if verify_reservation(aid,rid,os.environ['GITHUB_SHA']):
+            ops.emit('reservation','reservation_verified',verified=True,provider_eligible=True,elapsed_ms=round((time.monotonic()-started)*1000))
             print('Nexus admission: exact reservation visible');return 0
-    except (ValueError,KeyError,OSError,TypeError,AttributeError,subprocess.SubprocessError):
-        pass
+        ops.emit('reservation','reservation_unconfirmed',verified=False,provider_eligible=False)
+    except (ValueError,KeyError,OSError,TypeError,AttributeError,subprocess.SubprocessError) as exc:
+        codes={'reservation history bound':'reservation_history_bound','reservation identity':'reservation_identity_invalid','incomplete reservation history':'reservation_history_incomplete','rolling reservation unavailable':'journal_unavailable','rolling journal unverified':'journal_incomplete','publisher identity':'publisher_identity_invalid','publisher scope':'publisher_scope_invalid'}
+        code=('metadata_scan_inconsistent' if isinstance(exc,MetadataMismatch) else
+              'metadata_timeout' if isinstance(exc,(TimeoutError,subprocess.TimeoutExpired)) else
+              'metadata_api_failure' if isinstance(exc,subprocess.SubprocessError) else
+              codes.get(str(exc),'admission_invalid_evidence') if isinstance(exc,ValueError) else 'admission_unexpected_error')
+        ops.emit('admission' if args.action=='plan' else 'reservation',code,provider_eligible=False,elapsed_ms=round((time.monotonic()-started)*1000))
     print('Nexus admission: history or reservation unverified; no provider access')
     return 1
 
