@@ -1,0 +1,58 @@
+name: Nexus N2.1 live delivery verification
+on:
+  push:
+    branches: [ops-n21-live-delivery]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'dotsthewarlock/nexus' && github.ref == 'refs/heads/ops-n21-live-delivery' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cc404c63aae6c12d418648576efe127315bb1052
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify served candidate bytes and actual dashboard transport
+        run: |
+          test "$(git rev-parse HEAD)" = "cc404c63aae6c12d418648576efe127315bb1052"
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          import D from './decision.js';
+          import {checkSnapshot} from './modules/collector-transport.mjs';
+          import {COLLECTOR_ENDPOINT} from './modules/collector-endpoint.mjs';
+          const root='https://dotsthewarlock.github.io/nexus/';
+          const revision='adb9b778d81300c4a3969721d3cae6d6d51165bf';
+          const hash=x=>createHash('sha256').update(x).digest('hex');
+          const files=['index.html','dashboard.js','decision.js','modules/observations.mjs','modules/collector-transport.mjs','modules/collector-endpoint.mjs','data/live.json','data/capture-history.json'];
+          for(const file of files){
+            const response=await fetch(root+(file==='index.html'?'':file)+'?n21verify=cc404c63',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
+            assert.equal(response.status,200,file);
+            const b=Buffer.from(await response.arrayBuffer()),local=await readFile(file);
+            assert.equal(hash(b),hash(local),file+' bytes');
+            console.log('LIVE_ASSET '+JSON.stringify({file,sha256:hash(b),bytes:b.length}));
+          }
+          assert.equal(COLLECTOR_ENDPOINT,'https://nexus-collector-n1.dotsthewarlock.workers.dev/data/live.json');
+          const observations=await checkSnapshot(async(url,opts)=>{
+            const u=new URL(url);
+            assert.equal(u.origin+u.pathname,COLLECTOR_ENDPOINT);
+            const response=await fetch(url,{...opts,headers:{Origin:'https://dotsthewarlock.github.io'}});
+            assert.equal(response.status,200);
+            assert.equal(response.headers.get('access-control-allow-origin'),'*');
+            assert.match(response.headers.get('access-control-expose-headers')||'',/X-Nexus-Refresh/i);
+            return response;
+          },undefined,D);
+          const snapshot=observations.snapshot;
+          assert.notEqual(observations.state,'fallback');
+          assert.equal(snapshot.collection.revision,revision);
+          assert.equal(snapshot.schema,'nexus-live-v2');
+          assert(Date.now()-Date.parse(snapshot.generated_at)<30*60000);
+          for(const k of ['cbp','cbsa','dwt'])assert.equal(snapshot.sources[k].status,'ok',k);
+          console.log('LIVE_DELIVERY '+JSON.stringify({revision,generated_at:snapshot.generated_at,run_id:snapshot.collection.run_id,state:observations.state,sources:Object.fromEntries(Object.entries(snapshot.sources).map(([k,v])=>[k,v.status])),verified_assets:files.length}));
+          JS
