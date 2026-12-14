@@ -1,4 +1,2 @@
-// Release-bound only. N2 is deliberately inactive; N3 binds the exact verified
-// HTTPS Worker origin in a separately authorized candidate. No URL parameter,
-// local storage, remote config, or user-controlled provider destination.
-export const COLLECTOR_ENDPOINT=null;
+// Fixed release-owned endpoint. Deployment and activation require verified gates.
+export const COLLECTOR_ENDPOINT='https://nexus-collector-n1.dotsthewarlock.workers.dev/data/live.json';

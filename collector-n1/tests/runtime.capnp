@@ -5,9 +5,9 @@ const config :Workerd.Config = (
    modules = [
     (name = "tests/runtime.mjs", esModule = embed "runtime.mjs"),
     (name = "worker.mjs", esModule = embed "../worker.mjs"),
-    (name = "migration.mjs", esModule = embed "../migration.mjs"),
+    (name = "lifecycle.mjs", esModule = embed "../lifecycle.mjs"),
     (name = "export.mjs", esModule = embed "../export.mjs"),
-    (name = "tests/migration-fixture.mjs", esModule = embed "migration-fixture.mjs"),
+    (name = "tests/lifecycle-fixture.mjs", esModule = embed "lifecycle-fixture.mjs"),
     (name = "tests/fixtures.mjs", esModule = embed "fixtures.mjs"),
     (name = "coordinator.mjs", esModule = embed "../coordinator.mjs"),
     (name = "collector.mjs", esModule = embed "../collector.mjs"),
@@ -25,14 +25,15 @@ const config :Workerd.Config = (
    durableObjectNamespaces = [
     (className = "NexusCollector", uniqueKey = "nexus-n1-synthetic", enableSql = true),
     (className = "StorageHarness", uniqueKey = "nexus-n1-recovery", enableSql = true),
-    (className = "DisabledCollector", uniqueKey = "nexus-n2-disabled", enableSql = true)
+    (className = "DisabledCollector", uniqueKey = "nexus-n2-disabled", enableSql = true),
+    (className = "InvalidCollector", uniqueKey = "nexus-n21-invalid", enableSql = true)
    ],
    durableObjectStorage = (localDisk = "state-disk"),
    bindings = [
     (name = "NEXUS_COLLECTOR", durableObjectNamespace = "NexusCollector"),
     (name = "HARNESS", durableObjectNamespace = "StorageHarness"),
     (name = "DISABLED", durableObjectNamespace = "DisabledCollector"),
-    (name = "NEXUS_MIGRATION_TOKEN", text = "synthetic-migration-token-0123456789abcdef"),
+    (name = "INVALID", durableObjectNamespace = "InvalidCollector"),
     (name = "NEXUS_COLLECT_ENABLED", text = "true"),
     (name = "NEXUS_REVISION", text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
     (name = "ONTARIO_511_API_KEY", text = "synthetic-key-not-secret")

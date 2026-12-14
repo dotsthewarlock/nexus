@@ -1,4 +1,4 @@
-import {legacy,REV} from './migration-fixture.mjs';
+import {legacy,REV} from './lifecycle-fixture.mjs';
 import {collect} from '../collector.mjs';
 import {keys} from '../policy.mjs';
 import {fixture} from './fixtures.mjs';

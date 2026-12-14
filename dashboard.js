@@ -1,7 +1,7 @@
 import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot } from './modules/observations.mjs?v=031a1';
 import { createPresentation } from './modules/presentation.mjs?v=031a1';
 import { createCamera } from './modules/media.mjs?v=031a1&zoom=2';
-import { checkSnapshot, acceptSnapshot, feedback, followup } from './modules/collector-transport.mjs?v=n2';
+import { checkSnapshot, acceptSnapshot, feedback, followup } from './modules/collector-transport.mjs?v=n21';
 import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=2';
 (function(){
 'use strict';

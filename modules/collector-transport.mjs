@@ -1,4 +1,4 @@
-import {COLLECTOR_ENDPOINT} from './collector-endpoint.mjs';
+import {COLLECTOR_ENDPOINT} from './collector-endpoint.mjs?v=n21';
 import {validSnapshot,loadSnapshot} from './observations.mjs?v=031a1';
 const states=new Set(['cached','requested','in_progress','recovery_pending','disabled','unavailable']);
 export function endpoint(value){if(value===null)return null;const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/data/live.json'||u.port||!u.hostname.endsWith('.workers.dev'))throw Error('Invalid release collector endpoint');return u.href}

@@ -4,7 +4,26 @@
   "compatibility_date": "2026-11-19",
   "workers_dev": false,
   "preview_urls": false,
-  "vars": {"NEXUS_COLLECT_ENABLED": "false"},
-  "durable_objects": {"bindings": [{"name":"NEXUS_COLLECTOR","class_name":"NexusCollector"}]},
-  "migrations": [{"tag":"n1","new_sqlite_classes":["NexusCollector"]}]
+  "vars": {
+    "NEXUS_COLLECT_ENABLED": "false"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "NEXUS_COLLECTOR",
+        "class_name": "NexusCollector"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "n1",
+      "new_sqlite_classes": [
+        "NexusCollector"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": []
+  }
 }
