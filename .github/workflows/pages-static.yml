@@ -23,7 +23,9 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  # The legacy publisher queue must not hold this static-only release.
+  # Use only after the independently verified legacy execution fence.
+  group: nexus-static-release-v1
   cancel-in-progress: false
 jobs:
   publish:
