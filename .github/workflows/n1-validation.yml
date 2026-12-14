@@ -37,4 +37,5 @@ jobs:
           gzip -dc /tmp/workerd.gz > /tmp/workerd
           chmod 700 /tmp/workerd
           /tmp/workerd --version
+          mkdir -p /tmp/nexus-n1-state
           timeout --kill-after=5s 45s /tmp/workerd test collector-n1/tests/runtime.capnp

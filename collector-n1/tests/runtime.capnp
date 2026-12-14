@@ -22,7 +22,7 @@ const config :Workerd.Config = (
     (className = "NexusCollector", uniqueKey = "nexus-n1-synthetic", enableSql = true),
     (className = "StorageHarness", uniqueKey = "nexus-n1-recovery", enableSql = true)
    ],
-   durableObjectStorage = (inMemory = void),
+   durableObjectStorage = (localDisk = "state-disk"),
    bindings = [
     (name = "NEXUS_COLLECTOR", durableObjectNamespace = "NexusCollector"),
     (name = "HARNESS", durableObjectNamespace = "StorageHarness"),
@@ -36,6 +36,7 @@ const config :Workerd.Config = (
    compatibilityDate = "2026-11-19",
    globalOutbound = "internet"
   )),
+  (name = "state-disk", disk = (path = "/tmp/nexus-n1-state", writable = true)),
   (name = "internet", network = (allow = []))
  ]
 );
