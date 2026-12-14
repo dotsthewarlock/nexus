@@ -1,0 +1,34 @@
+import {object,clean,words,crossing,integer,wall,cbsaTime,operatorTime,time,iso,list,equal,grouped,push} from './common.mjs';
+const cats=['standard','nexus','ready','commercial','fast','pedestrian'];
+function cbpTime(port,lane){
+ const m=clean(lane.update_time).match(/At\s+(Noon|Midnight|\d{1,2}(?::\d{2})?\s*[ap]m)\s*(E[DS]T)?/i),d=clean(port.date).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m||!d)return null;
+ const c=m[1].toLowerCase().replace(/\s/g,''),p=c.match(/^(\d{1,2})(?::(\d{2}))?(am|pm)$/);if(!p&&!['noon','midnight'].includes(c))return null;
+ const h=c==='noon'?12:c==='midnight'?0:+p[1]%12+(p[3]==='pm'?12:0),min=p?+(p[2]||0):0;
+ let stamp=wall(+d[3],+d[1],+d[2],h,min,0,m[2]||'');const pt=clean(port.time).match(/^(\d{1,2}):(\d{2})/);
+ if(stamp&&pt){const t=wall(+d[3],+d[1],+d[2],+pt[1],+pt[2],0,m[2]||'');if(t&&Date.parse(stamp)>Date.parse(t)+600000){const prev=new Date(Date.UTC(+d[3],+d[1]-1,+d[2]-1));stamp=wall(prev.getUTCFullYear(),prev.getUTCMonth()+1,prev.getUTCDate(),h,min,0,m[2]||'')}}
+ return stamp;
+}
+function lane(raw,port){const l=object(raw)?raw:{},s=clean(l.operational_status),lc=s.toLowerCase(),n=integer(l.delay_minutes);let status=lc.includes('closed')?'closed':['n/a','not applicable'].includes(lc)?'not_applicable':!lc||lc.includes('pending')?'unavailable':n!==null&&n<=720?'reported':'unavailable';return {minutes:status==='reported'?n:null,status,observation_at:cbpTime(port,l),lanes_open:integer(l.lanes_open),reported_status:s||null}}
+export function cbp(raw){const groups={};for(const p of list(raw)){if(!object(p)||words(p.port_name)!=='detroit')continue;const k=crossing(p.crossing_name);if(!k)continue;const a=p.passenger_vehicle_lanes??{},b=p.commercial_vehicle_lanes??{},c=p.pedestrian_lanes??{};push(groups,k,{source:'CBP',standard:lane(a.standard_lanes,p),nexus:lane(a.NEXUS_SENTRI_lanes,p),ready:lane(a.ready_lanes,p),commercial:lane(b.standard_lanes,p),fast:lane(b.FAST_lanes,p),pedestrian:lane(c.standard_lanes,p),passenger_max_lanes:integer(a.maximum_lanes),commercial_max_lanes:integer(b.maximum_lanes),published_port_hours:clean(p.hours,100)||null,port_status:clean(p.port_status)||null,notice:clean(p.construction_notice,450)||null})}return grouped(groups,cats)}
+function wait(v){const s=clean(v).replace(/\s+/g,' ').toLowerCase();if(['no delay','no delays'].includes(s))return {status:'reported',minutes:0};if(['closed','temporarily closed','lanes closed'].includes(s))return {status:'closed',minutes:null};const m=s.match(/^(?:(\d+)\s*hours?\s*)?(?:(\d+)\s*(?:minutes?|min))?$/);const n=m&&(m[1]||m[2])?Number(m[1]||0)*60+Number(m[2]||0):Infinity;return n<=720?{status:'reported',minutes:n}:{status:'unavailable',minutes:null}}
+function table(rows){const groups={};for(const r of rows){if(r.length<4)continue;const k=crossing(r[0]),t=cbsaTime(r.at(-1));if(!k||!t)continue;push(groups,k,{source:'CBSA',standard:{...wait(r.at(-2)),observation_at:t,lanes_open:null},commercial:{...wait(r.at(-3)),observation_at:t,lanes_open:null},nexus:null,port_status:null,notice:null})}return grouped(groups,['standard','commercial'])}
+export function csvRows(raw){const rows=[];let row=[],cell='',q=false;for(let i=0;i<raw.length;i++){const c=raw[i];if(c==='"'){if(q&&raw[i+1]==='"'){cell+='"';i++}else if(q||cell==='')q=!q;else throw Error('invalid_payload')}else if(!q&&(c===','||c==='\n'||c==='\r')){row.push(cell);cell='';if(c!==','){rows.push(row);row=[];if(c==='\r'&&raw[i+1]==='\n')i++}}else cell+=c;if(cell.length>65536||row.length>128||rows.length>100000)throw Error('invalid_payload')}if(q)throw Error('invalid_payload');if(cell||row.length)rows.push([...row,cell]);return rows}
+const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',ndash:'–',mdash:'—'};
+function decode(s){return s.replace(/&(#x[\da-f]{1,6}|#\d{1,7}|[a-z]{1,20});/gi,(a,b)=>{if(b[0]!=='#')return entities[b.toLowerCase()]??a;const n=b[1].toLowerCase()==='x'?parseInt(b.slice(2),16):Number(b.slice(1));return n>0&&n<=0x10ffff&&!(n>=0xd800&&n<=0xdfff)?String.fromCodePoint(n):' '})}
+export function htmlRows(raw){
+ const rows=[],lower=raw.toLowerCase();let pos=0,row=null,cell=null;
+ while(pos<raw.length){const i=raw.indexOf('<',pos),end=i<0?raw.length:i;if(cell!==null&&end>pos)cell+=raw.slice(pos,end)+' ';if(i<0)break;
+  if(raw.startsWith('<!--',i)){const j=raw.indexOf('-->',i+4);if(j<0)throw Error('invalid_payload');pos=j+3;continue}
+  const j=raw.indexOf('>',i+1);if(j<0)throw Error('invalid_payload');const tag=raw.slice(i,j+1).match(/^<(\/?)([a-z]+)\b/i);pos=j+1;if(!tag)continue;
+  const [,closing,n]=tag,k=n.toLowerCase();
+  if(!closing&&['script','style'].includes(k)){const stop=lower.indexOf('</'+k,pos);if(stop<0)throw Error('invalid_payload');pos=lower.indexOf('>',stop);if(pos<0)throw Error('invalid_payload');pos++;continue}
+  if(k==='tr'){if(closing){if(row)rows.push(row);row=null;cell=null}else{row=[];cell=null}}
+  else if(['td','th'].includes(k)&&row){if(closing){if(cell!==null)row.push(decode(cell).replace(/\s+/g,' ').trim());cell=null}else cell=''}
+  else if(cell!==null)cell+=' ';
+  if(rows.length>100000||row?.length>128||cell?.length>65536)throw Error('invalid_payload');
+ }return rows;
+}
+export const cbsaHtml=raw=>table(htmlRows(raw));
+export const cbsaCsv=raw=>table(csvRows(raw));
+export function hours(raw){const offices=JSON.parse(raw)?.offices;if(!Array.isArray(offices))throw Error('invalid_payload');const out={};for(const o of offices){const k=crossing(o?.name);if(!k)continue;const groups=[];for(const g of Array.isArray(o.hours)?o.hours:[]){if(!clean(g?.labelEn).toLowerCase().includes('nexus'))continue;const rows=(Array.isArray(g.officeHours)?g.officeHours:[]).filter(object).map(r=>({label:clean(r.labelEn,120),start:clean(r.start,10)||null,end:clean(r.end,10)||null,custom:clean(r.customEn,80)||null}));if(rows.length)groups.push({label:clean(g.labelEn,120),rows})}if(groups.length)out[k]={source:'CBSA',groups}}if(!Object.keys(out).length)throw Error('invalid_payload');return out}
+export function dwt(raw){const groups={};for(const p of list(raw)){if(!object(p))continue;const k={'detroit to windsor':'ca','windsor to detroit':'us'}[clean(p.Direction).toLowerCase().replace(/\s+/g,' ')];if(!k)continue;const counts={};for(const [n,f] of [['car','CarLaneCount'],['nexus','NexusLaneCount'],['truck','TruckLaneCount']]){const v=integer(p[f]);counts[n]=v!==null&&v<=20?v:null}push(groups,k,{source:'DWT',observation_at:operatorTime(p.DetailsDate),lane_counts:counts,travel_time_category:clean(p.DetailsTravelTime,50)||null})}const out={};for(const [k,rs] of Object.entries(groups)){const dated=rs.filter(r=>time(r.observation_at)!==null),max=Math.max(...dated.map(r=>time(r.observation_at))),tied=dated.length?dated.filter(r=>time(r.observation_at)===max):rs;if(tied.every(r=>equal(r,tied[0])))out[k]=tied[0]}if(!Object.keys(out).length)throw Error('invalid_payload');return out}
