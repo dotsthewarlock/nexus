@@ -1,2 +1,2 @@
 import {fixture} from './fixtures.mjs';
-export default {fetch(req){try{return fixture(req)}catch{return new Response('Unexpected synthetic endpoint',{status:502})}}};
+export default {async fetch(req){try{await new Promise(r=>setTimeout(r,120));return fixture(req)}catch{return new Response('Unexpected synthetic endpoint',{status:502})}}};

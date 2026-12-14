@@ -1,0 +1,11 @@
+import {legacy,REV} from './migration-fixture.mjs';
+import {collect} from '../collector.mjs';
+import {keys} from '../policy.mjs';
+import {fixture} from './fixtures.mjs';
+import {evidence} from '../diagnostics.mjs';
+import {capturePage} from '../export.mjs';
+const now=Date.now(),{snapshot}=await legacy(now,60000);
+const result=await collect({previous:snapshot,planned:keys,run:String(now),trigger:'schedule',deadline:now+90000,secret:'synthetic-key-not-secret',fetcher:async u=>fixture(u),now:()=>now});
+result.snapshot.collection.engine='nexus-n1';result.snapshot.collection.revision=REV;
+const feed=capturePage([evidence({run:String(now),trigger:'schedule',started:now-100},result,now,REV)],now);
+console.log(JSON.stringify({snapshot:result.snapshot,feed}));

@@ -1,0 +1,47 @@
+name: Nexus N2 isolated migration acceptance
+on:
+  push:
+    branches: [prep-n2-migration]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Exact candidate and protected legacy and N1 source contracts
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor e6777c741f3b62f1e630f93fe386ff33603a56de HEAD
+          git diff --name-only e6777c741f3b62f1e630f93fe386ff33603a56de HEAD | grep -vE '^(collector-n1/(migration\.mjs|coordinator\.mjs|worker\.mjs|export\.mjs|MIGRATION\.md|tools/.*|tests/.*)|modules/collector-(endpoint|transport)\.mjs|dashboard\.js|index\.html|tests/dashboard-module\.cjs|\.github/workflows/(n2-validation|pages-static)\.yml)$' > /tmp/unexpected || true
+          test ! -s /tmp/unexpected
+          git diff --exit-code e6777c741f3b62f1e630f93fe386ff33603a56de HEAD -- collector-n1/adapters collector-n1/collector.mjs collector-n1/policy.mjs collector-n1/snapshot.mjs collector-n1/storage.mjs collector-n1/state.mjs .github/workflows/publish.yml .github/workflows/tests.yml
+          find collector-n1 -name '*.mjs' -exec node --check {} \;
+          node --check dashboard.js
+      - name: Affected migration, shared transport and static export contracts
+        run: |
+          node --test collector-n1/tests/migration.test.mjs collector-n1/tests/collector.test.mjs
+          python3 collector-n1/tests/export_oracle.py
+          node tests/dashboard_m1.test.cjs
+          node tests/dashboard_source_states.test.cjs
+          node tests/dashboard_m3.test.cjs
+          node tests/client_diagnostics.test.cjs
+      - name: Pinned workerd runtime with real SQLite and synthetic-only outbound
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/cloudflare/workerd/releases/download/v1.20261207.1/workerd-linux-64.gz -o /tmp/workerd.gz
+          echo 'aab9bc1e95e505b7388606058af48f7889e5d2f23de1eefe2935b6d687388b22  /tmp/workerd.gz' | sha256sum -c -
+          gzip -dc /tmp/workerd.gz > /tmp/workerd
+          chmod 700 /tmp/workerd
+          /tmp/workerd --version
+          mkdir -p /tmp/nexus-n1-state
+          timeout --kill-after=5s 45s /tmp/workerd test collector-n1/tests/runtime.capnp

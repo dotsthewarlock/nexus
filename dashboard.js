@@ -1,6 +1,7 @@
-import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot, loadSnapshot } from './modules/observations.mjs?v=031a1';
+import { IDS, NAMES, sourceKey, classify as classifyObservation, availability, validSnapshot } from './modules/observations.mjs?v=031a1';
 import { createPresentation } from './modules/presentation.mjs?v=031a1';
 import { createCamera } from './modules/media.mjs?v=031a1&zoom=2';
+import { checkSnapshot, acceptSnapshot, feedback, followup } from './modules/collector-transport.mjs?v=n2';
 import { createClientDiagnostics } from './modules/diagnostics.mjs?v=031a1&d5=2';
 (function(){
 'use strict';
@@ -326,25 +327,25 @@ function updateLanes(){
  if(!allowed.some(x=>x[0]===store.lane))store.lane='regular';
  sel.value=store.lane;
 }
-async function refresh(reason='initial'){
+let followupTimer=null,followupCount=0;
+async function refresh(reason='initial',continuation=false){
  if(store.busy)return;store.busy=true;
+ if(!continuation){clearTimeout(followupTimer);followupTimer=null;followupCount=0;}
  // Periodic completions contain timing and outcome; omit their separate start
  // marker so equivalent adjacent unchanged checks can be compacted.
  const diagnosticEpoch=diagnosticGeneration;
  if(diagnosticSessionActive&&reason!=='periodic')clientDiagnostics.add('refresh_started');
- let transition='failed',received=null,started=null;
+ let transition='failed',received=null,started=null,refreshState='legacy';
  try{started=performance.now()}catch{}
  $('refresh').setAttribute('aria-busy','true');if(store.manualRefresh||!store.data)$('refreshState').textContent='Checking latest snapshot…';
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),13000);
  try{
-  const next=await loadSnapshot(fetch,controller.signal,D);
-  const previous=store.data;
-  if(!previous||Date.parse(next.generated_at)>=Date.parse(previous.generated_at)){
-   transition=!previous?'initial':Date.parse(next.generated_at)>Date.parse(previous.generated_at)?'newer':next.collection?.run_id===previous.collection?.run_id?'unchanged':'same_time_conflict';store.data=next;
-  }else transition='older';
+  const checked=await checkSnapshot(fetch,controller.signal,D);refreshState=checked.state;
+  const accepted=acceptSnapshot(store.data,checked.snapshot);store.data=accepted.snapshot;transition=accepted.transition;
   received=new Date();store.lastFetch=received.toISOString();store.error=null;
  }catch(e){transition=e.name==='AbortError'?'timeout':'failed';store.error=e.name==='AbortError'?'Request timed out':'Snapshot fetch failed';}
- finally{let duration=null;try{if(Number.isFinite(started))duration=Math.max(0,Math.min(600000,Math.round(performance.now()-started)))}catch{}if(diagnosticEpoch===diagnosticGeneration)recordRefreshEvidence(reason,transition,duration,received||new Date(),received);clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.manualRefresh||store.error)$('refreshState').textContent=store.error?'Check failed; previous evidence retained where available.':'Snapshot check complete.';else $('refreshState').textContent='';store.manualRefresh=false;render();}
+ finally{let duration=null;try{if(Number.isFinite(started))duration=Math.max(0,Math.min(600000,Math.round(performance.now()-started)))}catch{}if(diagnosticEpoch===diagnosticGeneration)recordRefreshEvidence(reason,transition,duration,received||new Date(),received);clearTimeout(timer);store.busy=false;$('refresh').setAttribute('aria-busy','false');if(store.error)$('refreshState').textContent='Check failed; previous evidence retained where available.';else if(store.manualRefresh||refreshState!=='legacy'&&(refreshState!=='cached'||transition==='newer')||transition==='older'||transition==='same_time_conflict')$('refreshState').textContent=feedback(refreshState,transition);else $('refreshState').textContent='';store.manualRefresh=false;render();
+ if(!store.error&&!store.paused&&!document.hidden&&followup(refreshState)&&followupCount<3){followupCount++;followupTimer=setTimeout(()=>{followupTimer=null;if(!store.paused&&!document.hidden)refresh('periodic',true)},5000);}}
 }
 
 function syncLargeText(){
@@ -418,7 +419,7 @@ function init(){
  $('refresh').addEventListener('click',()=>{store.manualRefresh=true;refresh('manual')});
  document.addEventListener('click',e=>{if(!e.target.closest('.sort-wrap')){$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false')}});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sortMenu').hidden){e.preventDefault();$('sortMenu').hidden=true;$('sortToggle').setAttribute('aria-expanded','false');$('sortToggle').focus();return;}if(e.key==='Escape'&&$('detailDialog').open&&$('detailDialog').dataset.pane==='true'&&!$('settingsDialog').open&&!$('sourceDialog').open&&!media?.isOpen()){e.preventDefault();closeDialog('detailDialog')}});
- $('pauseUpdates').addEventListener('click',()=>{store.paused=!store.paused;$('pauseUpdates').setAttribute('aria-pressed',String(!!store.paused));$('pauseUpdates').textContent=store.paused?'Resume automatic updates':'Pause automatic updates';$('refreshState').textContent=store.paused?'Automatic snapshot checks paused. Observation ages still expire.':'';if(!store.paused)refresh('resume')});
+ $('pauseUpdates').addEventListener('click',()=>{store.paused=!store.paused;if(store.paused){clearTimeout(followupTimer);followupTimer=null;}$('pauseUpdates').setAttribute('aria-pressed',String(!!store.paused));$('pauseUpdates').textContent=store.paused?'Resume automatic updates':'Pause automatic updates';$('refreshState').textContent=store.paused?'Automatic snapshot checks paused. Observation ages still expire.':'';if(!store.paused)refresh('resume')});
  render();refresh();
  setInterval(()=>{if(!document.hidden&&!store.paused)refresh('periodic')},60000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!store.paused)refresh('visible')});
