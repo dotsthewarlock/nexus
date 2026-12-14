@@ -1,0 +1,76 @@
+name: Nexus N2.1 read-only execution inventory
+on:
+  push:
+    branches: [ops-n21-readiness]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inventory:
+    if: github.repository == 'dotsthewarlock/nexus' && github.ref == 'refs/heads/ops-n21-readiness' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Inventory repository workflow identities and rerunnable revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, re, subprocess, urllib.request, urllib.parse
+          from collections import defaultdict
+          base='https://api.github.com/repos/dotsthewarlock/nexus'
+          token=os.environ['GH_TOKEN']
+          def get(path,params):
+              url=base+path+'?'+urllib.parse.urlencode(params)
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+              with urllib.request.urlopen(req,timeout=12) as r:
+                  return json.load(r)
+          def pages(path,key,params,maxpages):
+              rows=[]
+              for p in range(1,maxpages+1):
+                  x=get(path,{**params,'per_page':100,'page':p})
+                  items=x[key];rows.extend(items)
+                  if len(items)<100:
+                      if x['total_count']>len(rows): raise RuntimeError('incomplete pagination '+path)
+                      return rows
+              raise RuntimeError('pagination budget '+path)
+          def git(*args):
+              return subprocess.run(['git',*args],text=True,capture_output=True)
+          workflows=pages('/actions/workflows','workflows',{},5)
+          print('WORKFLOW_INVENTORY '+json.dumps([{'id':w['id'],'path':w['path'],'state':w['state']} for w in workflows],separators=(',',':')))
+          end=dt.datetime.now(dt.timezone.utc); start=end-dt.timedelta(days=30)
+          runs={}
+          for i in range(30):
+              a=start+dt.timedelta(days=i);b=a+dt.timedelta(days=1)
+              window=a.isoformat(timespec='seconds')+'..'+b.isoformat(timespec='seconds')
+              for r in pages('/actions/runs','workflow_runs',{'created':window},10):
+                  runs[r['id']]=r
+          for state in ['queued','in_progress','waiting','pending','requested']:
+              for r in pages('/actions/runs','workflow_runs',{'status':state},10):
+                  runs[r['id']]=r
+          by=defaultdict(lambda:{'runs':0,'paths':set(),'revisions':set(),'blobs':set(),'unresolved':set(),'nonterminal':[]})
+          cached={}
+          for r in runs.values():
+              g=by[r['workflow_id']];g['runs']+=1
+              path=r['path'].split('@',1)[0];sha=r['head_sha'];g['paths'].add(path);g['revisions'].add(sha)
+              if r['status']!='completed':g['nonterminal'].append({'id':r['id'],'status':r['status'],'attempt':r['run_attempt']})
+              k=(sha,path)
+              if k not in cached:
+                  x=git('rev-parse',sha+':'+path)
+                  cached[k]=x.stdout.strip() if x.returncode==0 else None
+              blob=cached[k]
+              if blob:g['blobs'].add(blob)
+              else:g['unresolved'].add(sha)
+          print('RUN_COVERAGE '+json.dumps({'count':len(runs),'window_start':start.isoformat(),'window_end':end.isoformat(),'groups':[{**{'id':k},**{a:sorted(b) if isinstance(b,set) else b for a,b in v.items()}} for k,v in sorted(by.items())]},separators=(',',':')))
+          for k,g in sorted(by.items()):
+              for blob in sorted(g['blobs']):
+                  x=git('cat-file','-p',blob)
+                  if x.returncode:raise RuntimeError('missing workflow blob')
+                  lines=[l.strip() for l in x.stdout.splitlines() if re.search(r'fetch_live|probe_browser|provider|curl |wget |python |python3 |node |uses:|workflow_dispatch|schedule:',l,re.I)]
+                  print('WORKFLOW_BLOB '+json.dumps({'id':k,'blob':blob,'commands':lines[:80]},separators=(',',':')))
+          print('INVENTORY_COMPLETE_API true; missing historical source refs explicitly reported; no mutations')
+          PY
