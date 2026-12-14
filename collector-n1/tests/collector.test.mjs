@@ -78,3 +78,27 @@ test('representative and adversarial synthetic CPU budget (host process, not Clo
  samples.sort((a,b)=>a-b);const p95=samples[Math.ceil(.95*samples.length)-1];console.log('N1_HOST_CPU_P95_MS='+p95.toFixed(2)+' MAX_MS='+samples.at(-1).toFixed(2));assert(p95<=100);assert(samples.at(-1)<=1000);
  const begin=process.cpuUsage();const giant=JSON.stringify(Array.from({length:80000},()=>({port_name:'Elsewhere',crossing_name:'Other',padding:'x'.repeat(30)})));assert.throws(()=>cbp(giant));const used=process.cpuUsage(begin),ms=(used.user+used.system)/1000;console.log('N1_HOST_ADVERSARIAL_CPU_MS='+ms.toFixed(2));assert(ms<=1000);
 });
+
+import {prepareDiagnostic,captureEnabled,authorized,CAP} from '../cbp-diagnostics.mjs';
+test('optional scheduled CBP capture parity, exact bytes, malformed, oversize, no demand, no secret exposure',async()=>{
+ const token='fixture_only_abcdefghijklmnopqrstuvwxyz_123456789',env={NEXUS_CBP_DIAGNOSTICS_ENABLED:'true',NEXUS_CBP_DIAGNOSTICS_TOKEN:token};
+ assert(captureEnabled(env));assert(!captureEnabled({...env,NEXUS_CBP_DIAGNOSTICS_TOKEN:'short'}));
+ const baseline=await execute(),captured=await execute({captureCBP:true});
+ const {cbpDiagnostic,...rest}=captured;assert.deepEqual(rest,baseline);
+ const lease={id:1,run:'12345',trigger:'schedule'};
+ const rec=await prepareDiagnostic(cbpDiagnostic,lease,revision,NOW,captured.snapshot,env,secret);
+ assert.equal(rec.meta.capture,'complete');assert.equal(Buffer.from(rec.encoded,'base64').toString('utf8'),raws.cbp);
+ assert.equal(rec.meta.bytes,Buffer.byteLength(raws.cbp));assert.equal(rec.meta.fingerprint.length,64);
+ assert.equal((await execute({captureCBP:true,trigger:'demand'})).cbpDiagnostic,undefined);
+ const bad=await execute({captureCBP:true,fetcher:async u=>u.includes('waittimes')?new Response('not json'):fixture(u)});
+ assert.equal(bad.snapshot.sources.cbp.status,'error');assert.equal(bad.cbpDiagnostic.capture,'complete');
+ const large=await execute({captureCBP:true,fetcher:async u=>u.includes('waittimes')?new Response('x'.repeat(CAP+1)):fixture(u)});
+ assert.equal(large.cbpDiagnostic.capture,'oversize');assert.equal(large.cbpDiagnostic.body,null);
+ const sensitive=await execute({captureCBP:true,fetcher:async u=>u.includes('waittimes')?new Response(token):fixture(u)});
+ const omitted=await prepareDiagnostic(sensitive.cbpDiagnostic,lease,revision,NOW,sensitive.snapshot,env,secret);
+ assert.equal(omitted.meta.capture,'sensitive_omitted');assert.equal(omitted.encoded,null);assert(!JSON.stringify(omitted).includes(token));
+ const req=new Request('https://fixture.invalid/diagnostics/cbp',{headers:{Authorization:'Bearer '+token}});
+ assert(await authorized(req,env));assert(!await authorized(req,{}));
+ const before=process.cpuUsage();for(let i=0;i<8;i++){const z=await execute({captureCBP:true});await prepareDiagnostic(z.cbpDiagnostic,lease,revision,NOW,z.snapshot,env,secret)}
+ const used=process.cpuUsage(before);console.log('CBP_DIAGNOSTIC_SYNTHETIC_CPU_MEAN_MS='+((used.user+used.system)/8000).toFixed(3));assert((used.user+used.system)/8000<=100);
+});

@@ -5,6 +5,7 @@ const config :Workerd.Config = (
    modules = [
     (name = "tests/runtime.mjs", esModule = embed "runtime.mjs"),
     (name = "worker.mjs", esModule = embed "../worker.mjs"),
+    (name = "cbp-diagnostics.mjs", esModule = embed "../cbp-diagnostics.mjs"),
     (name = "lifecycle.mjs", esModule = embed "../lifecycle.mjs"),
     (name = "export.mjs", esModule = embed "../export.mjs"),
     (name = "tests/lifecycle-fixture.mjs", esModule = embed "lifecycle-fixture.mjs"),
@@ -36,7 +37,9 @@ const config :Workerd.Config = (
     (name = "INVALID", durableObjectNamespace = "InvalidCollector"),
     (name = "NEXUS_COLLECT_ENABLED", text = "true"),
     (name = "NEXUS_REVISION", text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
-    (name = "ONTARIO_511_API_KEY", text = "synthetic-key-not-secret")
+    (name = "ONTARIO_511_API_KEY", text = "synthetic-key-not-secret"),
+    (name = "NEXUS_CBP_DIAGNOSTICS_ENABLED", text = "true"),
+    (name = "NEXUS_CBP_DIAGNOSTICS_TOKEN", text = "fixture_only_abcdefghijklmnopqrstuvwxyz_123456789")
    ]
   )),
   (name = "fixture", worker = (
