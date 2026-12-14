@@ -1,0 +1,81 @@
+name: Nexus N2.1 freeze exact static release candidate
+on:
+  push:
+    branches: [ops-n21-stage-static]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    if: github.repository == 'dotsthewarlock/nexus' && github.ref == 'refs/heads/ops-n21-stage-static' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6c2a1a25d10cd1dbc69d3c936d5ba9aa9981fdb8
+          persist-credentials: false
+      - name: Recover exact published artifact and stage only frozen public data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64,hashlib,io,json,os,pathlib,subprocess,tarfile,tempfile,urllib.request,urllib.error,urllib.parse,zipfile,importlib.util
+          base='https://api.github.com/repos/dotsthewarlock/nexus'; token=os.environ['GH_TOKEN']
+          parent='6c2a1a25d10cd1dbc69d3c936d5ba9aa9981fdb8'; tree='662203eba2bbd8b9a36287b2fa4f1c7854949ea9'
+          original='37bdd3d70f30c39c245da2973c7792bf84c1d10a'
+          digest='f849ed3a3aaf2972a26fa9dcf4ff32edcede7c1291e47f95e3d95a62009cb0e2'
+          expected={'live.json':'7bfea8458b47932dbba8d2ca37761fe413e70c972864f9bf48630bdce39566cb','capture-history.json':'a65cd3020449f000e966cbe6ddc31c73f70e87fa49b5dfbc5d4d6de0e6e5f0fb'}
+          headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'}
+          def api(path,method='GET',data=None):
+              payload=None if data is None else json.dumps(data,separators=(',',':')).encode()
+              with urllib.request.urlopen(urllib.request.Request(base+path,data=payload,method=method,headers={**headers,'Content-Type':'application/json'}),timeout=25) as r:
+                  return json.load(r)
+          def sha(raw):return hashlib.sha256(raw).hexdigest()
+          assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==parent
+          assert api('/branches/main')['commit']['sha']==original
+          assert all(api('/actions/workflows/'+str(i))['state']=='disabled_manually' for i in [422950649,424053047,424062470])
+          artifact=api('/actions/artifacts/16730604247')
+          assert artifact['workflow_run']['id']==49247011202 and artifact['workflow_run']['head_sha']==original and not artifact['expired'] and artifact['digest']=='sha256:'+digest and artifact['size_in_bytes']==249223
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(base+'/actions/artifacts/16730604247/zip',headers=headers),timeout=15) as response:
+                  raw=response.read(1000001)
+          except urllib.error.HTTPError as error:
+              if error.code!=302:raise
+              url=error.headers['Location']; parsed=urllib.parse.urlparse(url)
+              if parsed.scheme!='https' or parsed.username or parsed.password or not parsed.hostname or not (parsed.hostname.endswith('.blob.core.windows.net') or parsed.hostname.endswith('.actions.githubusercontent.com') or parsed.hostname.endswith('.githubusercontent.com')):raise RuntimeError('unexpected artifact storage host')
+              # Never forward GitHub authorization to signed artifact storage.
+              with urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(url),timeout=20) as response:raw=response.read(1000001)
+          assert len(raw)==249223 and sha(raw)==digest
+          z=zipfile.ZipFile(io.BytesIO(raw))
+          assert z.namelist()==['artifact.tar'] and z.getinfo('artifact.tar').file_size<=16*1024*1024
+          files={}
+          with tarfile.open(fileobj=io.BytesIO(z.read('artifact.tar'))) as t:
+              for n,h in expected.items():
+                  members=[m for m in t.getmembers() if m.isfile() and m.name.lstrip('./')=='data/'+n]
+                  assert len(members)==1 and members[0].size<8*1024*1024
+                  files[n]=t.extractfile(members[0]).read();assert sha(files[n])==h
+          sv=json.loads(files['live.json']);hv=json.loads(files['capture-history.json'])
+          assert sv['collection']['run_id']=='49247011202' and sv['generated_at']=='2026-12-14T08:44:37Z' and len(hv['entries'])==416 and hv['recovery']=='ok' and hv['truncated']==0
+          # Existing production static packer validates exact bytes, not new collection.
+          spec=importlib.util.spec_from_file_location('pack','collector-n1/tools/package-static.py')
+          pack=importlib.util.module_from_spec(spec);spec.loader.exec_module(pack)
+          with tempfile.TemporaryDirectory() as tmp:
+              p=pathlib.Path(tmp)
+              for n,b in files.items():(p/n).write_bytes(b)
+              count=pack.package(p/'site',p/'live.json',expected['live.json'],p/'capture-history.json',expected['capture-history.json'])
+              assert all((p/'site/data'/n).read_bytes()==b for n,b in files.items())
+          entries=[]
+          for n,b in files.items():
+              blob=api('/git/blobs','POST',{'content':base64.b64encode(b).decode(),'encoding':'base64'})
+              assert blob['sha']==hashlib.sha1(('blob '+str(len(b))+'\0').encode()+b).hexdigest()
+              entries.append({'path':'data/'+n,'mode':'100644','type':'blob','sha':blob['sha']})
+          newtree=api('/git/trees','POST',{'base_tree':tree,'tree':entries})['sha']
+          commit=api('/git/commits','POST',{'message':'Nexus N2.1 frozen final public legacy archive','tree':newtree,'parents':[parent]})['sha']
+          assert api('/branches/main')['commit']['sha']==original
+          ref=api('/git/refs','POST',{'ref':'refs/heads/prep-n21-static-release','sha':commit})
+          assert ref['object']['sha']==commit
+          print('STATIC_CANDIDATE '+json.dumps({'commit':commit,'tree':newtree,'parent':parent,'archive':entries,'hashes':expected,'files_packaged':count,'main_unchanged':original},separators=(',',':')))
+          PY
