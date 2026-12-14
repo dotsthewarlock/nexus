@@ -31,7 +31,7 @@ export async function collect({previous,planned,run,trigger,deadline,secret='',f
   for(let i=0;i<s.limit&&now()<deadline;i++){
    let url=s.urls[i];if(s.group==='ontario')url+='?'+new URLSearchParams({key:secret,format:'json',lang:'en'});
    attempts++;const start=now();
-   try{const raw=await request(url,{fetcher,now,deadline});if(now()>=deadline)throw new Failure('deadline');let value;try{value=s.kind?ontario(raw,s.kind,now()):parsers[k][i](raw);const serial=JSON.stringify(value);if(size(serial)>policy.maxSnapshot||/(?:[?&]|\\u0026)(?:key|api_key|apikey|access_token|token|signature)=/i.test(serial)||secret&&(serial.includes(secret)||serial.includes(encodeURIComponent(secret))))throw Error('invalid_payload')}catch{throw new Failure('invalid_payload')}
+   try{const raw=await request(url,{fetcher,now,deadline});if(now()>=deadline)throw new Failure('deadline');let value;try{value=s.kind?ontario(raw,s.kind,now()):parsers[k][i](raw);const serial=JSON.stringify(value);if(size(serial)>policy.maxSource||/(?:[?&]|\\u0026)(?:key|api_key|apikey|access_token|token|signature)=/i.test(serial)||secret&&(serial.includes(secret)||serial.includes(encodeURIComponent(secret))))throw Error('invalid_payload')}catch{throw new Failure('invalid_payload')}
    const at=now();assign(snapshot,k,value);snapshot.sources[k]={...meta(k),url:s.urls[i],status:'ok',retrieved_at:iso(at),last_success_at:iso(at),coverage:Object.keys(value).length};outcomes[k]={attempts,completed:at,ok:true};add(k,'ok',at);return;
    }catch(e){reason=known.has(e.reason)?e.reason:'invalid_payload';add(k,reason,now());if(reason==='rate_limited'){rates[s.group]=e.until;await onRateLimit(s.group,e.until);break}if(reason==='deadline')break}
   }

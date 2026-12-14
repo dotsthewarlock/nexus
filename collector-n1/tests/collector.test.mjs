@@ -60,12 +60,20 @@ test('strict public routes and fixed internal identity',async()=>{
  assert.equal(route(new Request('https://public.invalid/evidence?limit=4')).limit,4);
  const config=JSON.parse(readFileSync(new URL('../wrangler.jsonc',import.meta.url),'utf8'));assert.equal(config.vars.NEXUS_COLLECT_ENABLED,'false');assert.equal(config.workers_dev,false);assert.deepEqual(config.migrations[0].new_sqlite_classes,['NexusCollector']);
 });
+test('oversize normalized source is isolated, no aggregate budget failure',async()=>{
+ const large=JSON.parse(raws.cbsa_hours);large.offices[0].hours[0].officeHours=Array.from({length:200},()=>({labelEn:'x'.repeat(120),start:'07:00',end:'22:00',customEn:'y'.repeat(80)}));
+ const result=await execute({fetcher:async url=>url.includes('cbsa-offices-services')?new Response(JSON.stringify(large)):fixture(url)});
+ assert.equal(result.snapshot.sources.cbsa_hours.status,'error');assert.equal(result.snapshot.sources.cbp.status,'ok');assert.equal(result.snapshot.sources.cbsa.status,'ok');assert(size(result.snapshot)<policy.maxSnapshot);
+});
 test('bounded evidence failure cannot mutate current snapshot',async()=>{
  const result=await execute(),l=claim(initial(),keys,NOW,'demand',secret),record=evidence(l,result,NOW,revision);assert(size(record.diagnostics)<=32768);assert(!JSON.stringify(record).includes(secret));
  const bad={sql:{exec:(q)=>{if(q.startsWith('CREATE'))return;throw Error('unavailable')}},transactionSync:fn=>fn()};
  assert.equal(new Store(bad).evidence(l.id,NOW,record),false);
 });
 test('representative and adversarial synthetic CPU budget (host process, not Cloudflare billing)',async()=>{
+ const workerSamples=[],env={NEXUS_COLLECTOR:{idFromName:()=>1,get:()=>({fetch:async()=>new Response('{}')})}};
+ for(let i=0;i<128;i++){const start=process.cpuUsage();await worker.fetch(new Request('https://public.invalid/data/live.json'),env);const d=process.cpuUsage(start);workerSamples.push((d.user+d.system)/1000)}
+ workerSamples.sort((a,b)=>a-b);const workerP95=workerSamples[Math.ceil(.95*workerSamples.length)-1];console.log('N1_HOST_WORKER_CPU_P95_MS='+workerP95.toFixed(3));assert(workerP95<=5);
  const samples=[];for(let i=0;i<24;i++){const begin=process.cpuUsage();await execute();const delta=process.cpuUsage(begin);samples.push((delta.user+delta.system)/1000)}
  samples.sort((a,b)=>a-b);const p95=samples[Math.ceil(.95*samples.length)-1];console.log('N1_HOST_CPU_P95_MS='+p95.toFixed(2)+' MAX_MS='+samples.at(-1).toFixed(2));assert(p95<=100);assert(samples.at(-1)<=1000);
  const begin=process.cpuUsage();const giant=JSON.stringify(Array.from({length:80000},()=>({port_name:'Elsewhere',crossing_name:'Other',padding:'x'.repeat(30)})));assert.throws(()=>cbp(giant));const used=process.cpuUsage(begin),ms=(used.user+used.system)/1000;console.log('N1_HOST_ADVERSARIAL_CPU_MS='+ms.toFixed(2));assert(ms<=1000);

@@ -13,7 +13,7 @@ export class StorageHarness{
   const a=new Store(this.ctx.storage),now=Date.now(),l=a.change(s=>claim(s,due(s,now,'fixture'),now,'schedule','fixture'));await this.ctx.storage.sync();
   const b=new Store(this.ctx.storage);check(b.read().lease.id===l.id,'persisted claim');b.change(s=>recover(s,l.deadline));await this.ctx.storage.sync();
   const c=new Store(this.ctx.storage);check(c.read().completed===l.deadline,'recovered clock');check(c.read().groups.cbp>=l.deadline+3600000,'conservative crash cooldown');let rejected=false;try{c.change(s=>finish(s,l.id,{},l.deadline))}catch{rejected=true}check(rejected,'late completion fenced');
-  check(c.read().snapshot===null,'no partial snapshot');check(c.archive(l.id,now,{diagnostics:{reason:'synthetic'}}),'SQLite archive');check(c.page(0,1).length===1,'archive readback');return new Response('ok');
+  check(c.read().snapshot===null,'no partial snapshot');check(c.archive(l.id,now,{diagnostics:{reason:'synthetic'}}),'SQLite archive');check(c.page(0,1).length===1,'archive readback');check(c.archive(l.id+1,now+31*86400000,{diagnostics:{reason:'synthetic'}}),'second archive');check(c.page(0,4).length===1&&c.page(0,4)[0].id===l.id+1,'30 day retention');check(!c.archive(l.id+2,now,{data:'x'.repeat(policy.maxSnapshot+policy.diagnosticBytes+1)}),'archive byte bound');check(c.read().snapshot===null,'archive cannot mutate current');return new Response('ok');
  }
 }
 export default {async test(_controller,env){

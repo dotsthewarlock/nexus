@@ -8,7 +8,7 @@ export class Store{
  change(fn){return this.storage.transactionSync(()=>{const s=this.read(),value=fn(s);this.write(s);return value})}
  archive(run,at,value){
   const body=JSON.stringify(value),bytes=size(body);if(bytes>policy.maxSnapshot+policy.diagnosticBytes)return false;
-   this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM evidence WHERE at < ?',at-policy.historyDays*86400000);this.sql.exec('INSERT OR IGNORE INTO evidence(id,at,bytes,body) VALUES(?,?,?,?)',run,at,bytes);
+   this.storage.transactionSync(()=>{this.sql.exec('DELETE FROM evidence WHERE at < ?',at-policy.historyDays*86400000);this.sql.exec('INSERT OR IGNORE INTO evidence(id,at,bytes,body) VALUES(?,?,?,?)',run,at,bytes,body);
    // Bound the stored payloads independently of the atomic current snapshot.
    const totals=this.sql.exec('SELECT count(*) AS n, coalesce(sum(bytes),0) AS b FROM evidence').toArray()[0];let n=totals.n,b=totals.b;if(n>policy.historyRows||b>policy.historyBytes){for(const row of this.sql.exec('SELECT id,bytes FROM evidence ORDER BY id LIMIT 128').toArray()){if(n<=policy.historyRows&&b<=policy.historyBytes)break;this.sql.exec('DELETE FROM evidence WHERE id=?',row.id);n--;b-=row.bytes}if(n>policy.historyRows||b>policy.historyBytes)this.sql.exec('DELETE FROM evidence WHERE id=?',run)}});return true
  }

@@ -1,6 +1,6 @@
 // Initial N1 projection of E2.1 policy; parity checked against policy.json in CI.
 export const MIN=60000;
-export const policy=Object.freeze({minimum:6*MIN,target:11*MIN,deadline:90000,timeout:20000,maxBody:8000000,maxSnapshot:262144,historyBytes:96*1024*1024,historyDays:30,historyRows:7200,diagnosticBytes:32768});
+export const policy=Object.freeze({minimum:6*MIN,target:11*MIN,deadline:90000,timeout:20000,maxBody:8000000,maxSource:28672,maxSnapshot:262144,historyBytes:96*1024*1024,historyDays:30,historyRows:7200,diagnosticBytes:32768});
 export const sources=Object.freeze({
  cbp:{group:'cbp',cache:9,limit:1,path:['directions','us'],urls:['https://bwt.cbp.gov/api/waittimes']},
  cbsa:{group:'cbsa',cache:9,limit:2,path:['directions','ca'],urls:['https://www.cbsa-asfc.gc.ca/bwt-taf/menu-eng.html','https://www.cbsa-asfc.gc.ca/bwt-taf/bwt-eng.csv']},
