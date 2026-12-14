@@ -3,7 +3,7 @@ import {Store} from '../storage.mjs';
 import {claim,recover,finish,due} from '../state.mjs';
 import {policy,keys} from '../policy.mjs';
 import {request} from '../collector.mjs';
-async function transport(){try{const raw=await request('https://bwt.cbp.gov/api/waittimes',{fetcher:fetch,now:Date.now,deadline:Date.now()+5000});check(Array.isArray(JSON.parse(raw)),'fixture response array')}catch(e){throw Error('synthetic transport '+e.message+' / '+(e.cause?.message??''))}}
+async function transport(){try{const raw=await request('https://bwt.cbp.gov/api/waittimes',{fetcher:fetch,now:Date.now,deadline:Date.now()+5000});check(Array.isArray(JSON.parse(raw)),'fixture response array')}catch(e){throw Error('synthetic transport '+e.message)}}
 export {NexusCollector};
 function check(ok,reason){if(!ok)throw Error(reason)}
 export class StorageHarness{

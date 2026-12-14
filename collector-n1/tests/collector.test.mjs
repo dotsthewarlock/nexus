@@ -42,6 +42,7 @@ test('fallback and 429 are independent with group backoff, no raw secret',async(
  const blocked=await execute({fetcher:async url=>url.includes('menu-eng')?new Response('busy',{status:429}):fixture(url)});assert.equal(blocked.outcomes.cbsa.attempts,1);assert.equal(blocked.snapshot.sources.cbsa_hours.policy_deferred,true);
  const echo=await execute({fetcher:async url=>url.includes('waittimes')?new Response(raws.cbp.replace('Synthetic',secret)):fixture(url)});assert.equal(echo.snapshot.sources.cbp.status,'error');assert(!JSON.stringify(echo).includes(secret));
  await assert.rejects(request('https://fixture.invalid/',{fetcher:async()=>new Response('a',{headers:{'Content-Length':'8000001'}}),now:()=>NOW,deadline:NOW+1000}),/invalid_payload/);
+ await assert.rejects(request('https://fixture.invalid/',{fetcher:async(_u,opts)=>{assert.equal(opts.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://untrusted.invalid'}})},now:()=>NOW,deadline:NOW+1000}),/http_other/);
  await assert.rejects(request('https://fixture.invalid/',{fetcher:async()=>{throw Error('must not call')},now:()=>NOW,deadline:NOW}),/deadline/);
 });
 test('serialized durable claim, completion clock, recovery and fenced late results',async()=>{
