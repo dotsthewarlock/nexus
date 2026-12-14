@@ -1,0 +1,139 @@
+name: Nexus N2.1 legacy execution fence
+on:
+  push:
+    branches: [ops-n21-legacy-fence]
+permissions:
+  contents: read
+  actions: write
+  pages: read
+# Same repository-wide concurrency group as the historical publisher.
+# Pending work is replaced under the default single-pending queue policy.
+# Never cancel an actual in-progress collection; acquire the group naturally.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  retire:
+    if: github.repository == 'dotsthewarlock/nexus' && github.ref == 'refs/heads/ops-n21-legacy-fence' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Acquire legacy execution fence, disable provider paths and freeze public data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, hashlib, importlib.util, json, os, pathlib, sys, time, urllib.request, urllib.error
+          base='https://api.github.com/repos/dotsthewarlock/nexus'
+          token=os.environ['GH_TOKEN']
+          main='37bdd3d70f30c39c245da2973c7792bf84c1d10a'
+          target={422950649:'.github/workflows/publish.yml',424053047:'.github/workflows/tests.yml',424062470:'.github/workflows/probe-browser-access.yml'}
+          known=set('admission-verification-validation ai-first-consolidation-validation capture-phase1-validation cbsa-html-first-validation closeout-validation diagnostic-integrity e21-validation n1-validation n2-validation n21-ops-inventory n21-validation phase-diversity-validation probe-browser-access publish tests watchdog-21m-validation watchdog-candidate watchdog-clean-validation watchdog-cpu-validation watchdog-incident-validation n21-ops-control n21-legacy-fence pages-static'.split())
+          status_names=['queued','in_progress','waiting','pending','requested']
+          changed=[]
+          ledger=pathlib.Path(os.environ['RUNNER_TEMP'])/'n21-retirement-ledger.json'
+          def req(path,method='GET'):
+              request=urllib.request.Request(base+path,method=method,headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+              with urllib.request.urlopen(request,timeout=12) as r:
+                  body=r.read();return r.status,json.loads(body) if body else {}
+          def get(path):
+              code,data=req(path)
+              if code!=200:raise RuntimeError('read failed')
+              return data
+          def page(path,key):
+              rows=[]
+              for p in range(1,4):
+                  d=get(path+('&' if '?' in path else '?')+'per_page=100&page='+str(p));rows.extend(d[key])
+                  if len(d[key])<100:
+                      if d['total_count']>len(rows):raise RuntimeError('incomplete enumeration')
+                      return rows
+              raise RuntimeError('enumeration bound')
+          def nonterminal():
+              # The previously excluded anomalous queue record is not polled
+              # individually or used as a terminal-state prerequisite.
+              return sorted({r['id'] for s in status_names for r in page('/actions/runs?status='+s,'workflow_runs') if r['workflow_id'] in target and r['id']!=47899952836})
+          def restore():
+              for i in reversed(changed):
+                  try:
+                      code,_=req('/actions/workflows/'+str(i)+'/enable','PUT')
+                      if code!=204 or get('/actions/workflows/'+str(i))['state']!='active':raise RuntimeError('restore readback failed')
+                      print('RESTORED '+str(i))
+                  except Exception as e:print('RESTORE_UNCONFIRMED '+str(i)+' '+type(e).__name__)
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):raise RuntimeError('unexpected redirect')
+          def public(name,limit):
+              url='https://dotsthewarlock.github.io/nexus/data/'+name
+              with urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(url,headers={'Cache-Control':'no-cache','Accept':'application/json'}),timeout=15) as r:
+                  if r.status!=200 or r.geturl()!=url:raise RuntimeError('public archive response')
+                  raw=r.read(limit+1)
+              if len(raw)>limit:raise RuntimeError('public archive bound')
+              return raw
+          try:
+              if get('/branches/main')['commit']['sha']!=main:raise RuntimeError('main changed')
+              run=get('/actions/runs/'+os.environ['GITHUB_RUN_ID'])
+              created=dt.datetime.fromisoformat(run['created_at'].replace('Z','+00:00'))
+              if run['head_sha']!=os.environ['GITHUB_SHA'] or run['head_branch']!='ops-n21-legacy-fence' or run['run_attempt']!=1 or not 0<=(dt.datetime.now(dt.timezone.utc)-created).total_seconds()<=180:raise RuntimeError('expired or incorrect operation')
+              workflows=page('/actions/workflows','workflows')
+              if any(pathlib.PurePosixPath(w['path']).stem not in known for w in workflows):raise RuntimeError('new unreviewed workflow identity')
+              initial={w['id']:w for w in workflows}
+              if any(i not in initial or initial[i]['path']!=path or initial[i]['state'] not in ('active','disabled_manually') for i,path in target.items()):raise RuntimeError('legacy workflow mismatch')
+              if nonterminal():raise RuntimeError('other actual provider work not drained')
+              pages=get('/pages')
+              if pages['build_type']!='workflow' or pages.get('html_url')!='https://dotsthewarlock.github.io/nexus/':raise RuntimeError('publication path changed')
+              env=get('/environments/github-pages')
+              if env.get('deployment_branch_policy',{}).get('custom_branch_policies'):
+                  policies=page('/environments/github-pages/deployment-branch-policies','branch_policies')
+                  if not any(p.get('name')=='main' and p.get('type','branch')=='branch' for p in policies):raise RuntimeError('main not explicitly permitted by Pages environment')
+              for i in target:
+                  if initial[i]['state']=='active':
+                      # Record the intended reversible mutation before issuing it.
+                      changed.append(i);ledger.write_text(json.dumps(changed))
+                      code,_=req('/actions/workflows/'+str(i)+'/disable','PUT')
+                      if code!=204:raise RuntimeError('disable failed')
+                  if get('/actions/workflows/'+str(i))['state']!='disabled_manually':raise RuntimeError('disable readback failed')
+              if nonterminal():raise RuntimeError('new actual provider work appeared')
+              if get('/branches/main')['commit']['sha']!=main:raise RuntimeError('main changed during fence')
+              drained=dt.datetime.now(dt.timezone.utc)
+              from scripts.validate_snapshot import validate
+              from scripts.capture_history import collection,MAX
+              root=pathlib.Path('n21-frozen');root.mkdir()
+              snap=public('live.json',262144);history=public('capture-history.json',MAX)
+              sv,hv=json.loads(snap),json.loads(history)
+              validate(sv)
+              if hv.get('schema')!='nexus-capture-history-v1' or not isinstance(hv.get('entries'),list) or len(hv['entries'])>1536 or not all(isinstance(e,dict) and collection(e.get('collection')) is not None for e in hv['entries']):raise RuntimeError('history contract')
+              for name,raw in [('live.json',snap),('capture-history.json',history)]: (root/name).write_bytes(raw)
+              states={str(i):get('/actions/workflows/'+str(i))['state'] for i in target}
+              if set(states.values())!={'disabled_manually'} or nonterminal():raise RuntimeError('fence no longer established')
+              receipt={'schema':'nexus-n21-legacy-fence-v1','main':main,'fence_run':int(os.environ['GITHUB_RUN_ID']),'fence_revision':os.environ['GITHUB_SHA'],'exclusive_group':'pages','run_attempt':1,'provider_workflows':states,'drained_at':drained.isoformat(),'changed':changed,'snapshot_generated_at':sv.get('generated_at'),'snapshot_run_id':sv.get('collection',{}).get('run_id'),'snapshot_sha256':hashlib.sha256(snap).hexdigest(),'history_sha256':hashlib.sha256(history).hexdigest(),'history_entries':len(hv['entries']),'history_status':hv.get('status'),'snapshot_bytes':len(snap),'history_bytes':len(history),'backoff_resolved':False}
+              (root/'receipt.json').write_text(json.dumps(receipt,sort_keys=True))
+              print('FENCE_AND_ARCHIVE '+json.dumps(receipt,separators=(',',':')))
+          except Exception:
+              restore()
+              raise
+          PY
+      - name: Retain exact final public archive and fence evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nexus-n21-frozen-archive
+          path: n21-frozen/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Restore legacy paths on failed operation
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,pathlib,urllib.request
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'n21-retirement-ledger.json'
+          if p.exists():
+              for i in reversed(json.loads(p.read_text())):
+                  if i not in (422950649,424053047,424062470):raise RuntimeError('invalid rollback ledger')
+                  req=urllib.request.Request('https://api.github.com/repos/dotsthewarlock/nexus/actions/workflows/'+str(i)+'/enable',method='PUT',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+                  with urllib.request.urlopen(req,timeout=12) as r:
+                      if r.status!=204:raise RuntimeError('legacy restoration failed')
+                  print('RESTORE_REQUEST_ACCEPTED '+str(i))
+          PY
