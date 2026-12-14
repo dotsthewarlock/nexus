@@ -17,7 +17,7 @@ export async function request(url,{fetcher,now,deadline}){
  if(Number(r.headers.get('Content-Length'))>policy.maxBody||!r.body)throw new Failure('invalid_payload');
  reader=r.body.getReader();const decoder=new TextDecoder(),parts=[];let bytes=0;
  while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>policy.maxBody)throw new Failure('invalid_payload');parts.push(decoder.decode(value,{stream:true}))}parts.push(decoder.decode());return parts.join('');
- }catch(e){if(e instanceof Failure)throw e;throw new Failure(controller.signal.aborted?'timeout':'transport')}finally{clearTimeout(timer);if(reader){try{await reader.cancel()}catch{}}}
+ }catch(e){if(e instanceof Failure)throw e;const failure=new Failure(controller.signal.aborted?'timeout':'transport');failure.cause=e;throw failure}finally{clearTimeout(timer);if(reader){try{await reader.cancel()}catch{}}}
 }
 export async function collect({previous,planned,run,trigger,deadline,secret='',fetcher=fetch,now=Date.now,onRateLimit=()=>{}}){
  const snapshot=empty(now(),run,trigger,previous),events=[],outcomes={},rates={};
