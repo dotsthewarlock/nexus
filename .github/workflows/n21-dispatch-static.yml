@@ -1,0 +1,38 @@
+name: Nexus N2.1 authorized static dispatch
+on:
+  push:
+    branches: [ops-n21-dispatch-static]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'dotsthewarlock/nexus' && github.ref == 'refs/heads/ops-n21-dispatch-static' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Dispatch exact authorized static release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,datetime
+          base='https://api.github.com/repos/dotsthewarlock/nexus'
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'}
+          candidate='cc404c63aae6c12d418648576efe127315bb1052'
+          def req(path,method='GET',data=None):
+              body=None if data is None else json.dumps(data).encode()
+              with urllib.request.urlopen(urllib.request.Request(base+path,data=body,method=method,headers=headers),timeout=15) as r:
+                  return r.status,json.loads(r.read() or b'{}')
+          assert req('/branches/main')[1]['commit']['sha']==candidate
+          assert all(req('/actions/workflows/'+str(i))[1]['state']=='disabled_manually' for i in (422950649,424053047,424062470))
+          run=req('/actions/runs/'+os.environ['GITHUB_RUN_ID'])[1]
+          assert run['run_attempt']==1 and run['head_sha']==os.environ['GITHUB_SHA']
+          assert 0<=(datetime.datetime.now(datetime.timezone.utc)-datetime.datetime.fromisoformat(run['created_at'].replace('Z','+00:00'))).total_seconds()<300
+          wf=req('/actions/workflows/pages-static.yml')[1]
+          assert wf['path']=='.github/workflows/pages-static.yml' and wf['state']=='active'
+          assert req('/branches/main')[1]['commit']['sha']==candidate
+          code,result=req('/actions/workflows/pages-static.yml/dispatches','POST',{'ref':'main','inputs':{'expected_head':candidate,'fallback_sha':'7bfea8458b47932dbba8d2ca37761fe413e70c972864f9bf48630bdce39566cb','history_sha':'a65cd3020449f000e966cbe6ddc31c73f70e87fa49b5dfbc5d4d6de0e6e5f0fb','authorization':'PUBLISH_STATIC'}})
+          assert code in (200,204)
+          print('STATIC_DISPATCH_ACCEPTED '+json.dumps({'workflow_id':wf['id'],'candidate':candidate,'http':code,'response':result}))
+          PY
