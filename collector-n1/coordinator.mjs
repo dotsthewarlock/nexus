@@ -31,7 +31,7 @@ export class NexusCollector {
   try{command=await readCommand(request);if(command.action==='seed')prepared=await prepareSeed(command,Date.now(),this.secret,secret)}
   catch{return adminJson({error:'migration_rejected'},400)}
   try{
-   return await this.ctx.blockConcurrencyWhile(async()=>{
+   return await this.ctx.blockConcurrencyWhile(async()=>{try{
     let s=this.store.read();
     if(command.action==='seed'){
      if(ready(s,this.env)||this.active||s.lease)throw Error('migration_rejected');
@@ -54,6 +54,7 @@ export class NexusCollector {
     s=this.store.read();const now=Date.now(),alarm=await this.ctx.storage.getAlarm();
     const body=command.action==='export'?rollbackExport(s,now,this.active,alarm,this.env):status(s,now,this.active,alarm,this.env);
     return adminJson(body)
+   }catch{return adminJson({error:'migration_rejected'},409)}
    })
   }catch{return adminJson({error:'migration_rejected'},409)}
  }
