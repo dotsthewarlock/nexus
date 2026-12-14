@@ -1,10 +1,587 @@
 {
-  "schema": "nexus-live-v1",
-  "generated_at": null,
-  "sources": {
-    "cbp": { "status": "pending", "retrieved_at": null, "url": "https://bwt.cbp.gov/api/waittimes", "coverage": 0 },
-    "cbsa": { "status": "pending", "retrieved_at": null, "url": "https://www.cbsa-asfc.gc.ca/bwt-taf/bwt-eng.csv", "coverage": 0 }
+  "schema": "nexus-live-v2",
+  "generated_at": "2026-12-14T08:44:37Z",
+  "collection": {
+    "trigger": "workflow_dispatch",
+    "run_id": "49247011202",
+    "configured_interval_minutes": 10,
+    "previous_snapshot_at": "2026-12-14T08:24:45Z",
+    "observation_tracker": {
+      "schema": "nexus-observation-tracker-v1",
+      "records": {
+        "cbp.ambassador.standard": {
+          "observation_at": "2026-12-14T08:00:00Z",
+          "first_seen_at": "2026-12-14T08:24:44Z",
+          "last_value_change_at": "2026-12-14T04:26:44Z",
+          "previous_checked_at": "2026-12-14T08:11:36Z",
+          "report_fingerprint": "1c750fa81db55cb47a99",
+          "value_fingerprint": "953760ca7e03e80deda2",
+          "ingestion_path": "server_collector"
+        },
+        "cbp.ambassador.nexus": {
+          "observation_at": null,
+          "first_seen_at": "2026-12-14T00:41:38Z",
+          "last_value_change_at": "2026-12-14T00:41:38Z",
+          "previous_checked_at": "2026-12-13T23:46:35Z",
+          "report_fingerprint": "598764f10aaa6580cf99",
+          "value_fingerprint": "813607be2df7690d19b3",
+          "ingestion_path": "server_collector"
+        },
+        "cbp.gordie.standard": {
+          "observation_at": "2026-12-14T08:00:00Z",
+          "first_seen_at": "2026-12-14T08:24:44Z",
+          "last_value_change_at": "2026-12-14T04:26:44Z",
+          "previous_checked_at": "2026-12-14T08:11:36Z",
+          "report_fingerprint": "1c750fa81db55cb47a99",
+          "value_fingerprint": "953760ca7e03e80deda2",
+          "ingestion_path": "server_collector"
+        },
+        "cbp.gordie.nexus": {
+          "observation_at": null,
+          "first_seen_at": "2026-12-14T01:15:33Z",
+          "last_value_change_at": "2026-12-14T01:15:33Z",
+          "previous_checked_at": "2026-12-14T01:01:42Z",
+          "report_fingerprint": "598764f10aaa6580cf99",
+          "value_fingerprint": "813607be2df7690d19b3",
+          "ingestion_path": "server_collector"
+        },
+        "cbp.tunnel.standard": {
+          "observation_at": "2026-12-14T08:00:00Z",
+          "first_seen_at": "2026-12-14T08:24:44Z",
+          "last_value_change_at": "2026-12-14T05:27:32Z",
+          "previous_checked_at": "2026-12-14T08:11:36Z",
+          "report_fingerprint": "1c750fa81db55cb47a99",
+          "value_fingerprint": "953760ca7e03e80deda2",
+          "ingestion_path": "server_collector"
+        },
+        "cbp.tunnel.nexus": {
+          "observation_at": null,
+          "first_seen_at": "2026-12-14T00:41:38Z",
+          "last_value_change_at": "2026-12-14T00:41:38Z",
+          "previous_checked_at": "2026-12-13T23:46:35Z",
+          "report_fingerprint": "598764f10aaa6580cf99",
+          "value_fingerprint": "813607be2df7690d19b3",
+          "ingestion_path": "server_collector"
+        },
+        "cbsa.tunnel.standard": {
+          "observation_at": "2026-12-14T08:15:00Z",
+          "first_seen_at": "2026-12-14T08:44:35Z",
+          "last_value_change_at": "2026-12-13T05:11:36Z",
+          "previous_checked_at": "2026-12-14T08:24:44Z",
+          "report_fingerprint": "b34437ed801fde515286",
+          "value_fingerprint": "8ce65ca3f24e71b41d41",
+          "ingestion_path": "server_collector"
+        },
+        "cbsa.ambassador.standard": {
+          "observation_at": "2026-12-14T08:15:00Z",
+          "first_seen_at": "2026-12-14T08:44:35Z",
+          "last_value_change_at": "2026-12-13T19:44:37Z",
+          "previous_checked_at": "2026-12-14T08:24:44Z",
+          "report_fingerprint": "b34437ed801fde515286",
+          "value_fingerprint": "8ce65ca3f24e71b41d41",
+          "ingestion_path": "server_collector"
+        },
+        "cbsa.gordie.standard": {
+          "observation_at": "2026-12-14T07:15:00Z",
+          "first_seen_at": "2026-12-14T07:28:33Z",
+          "last_value_change_at": "2026-12-14T00:41:39Z",
+          "previous_checked_at": "2026-12-14T06:40:33Z",
+          "report_fingerprint": "0240587602baec46ce94",
+          "value_fingerprint": "8ce65ca3f24e71b41d41",
+          "ingestion_path": "server_collector"
+        }
+      },
+      "summary": {
+        "cbp": {
+          "new_observation_times": 0,
+          "changed_values": 0,
+          "new_baseline_records": 0,
+          "source_fetched": true
+        },
+        "cbsa": {
+          "new_observation_times": 2,
+          "changed_values": 0,
+          "new_baseline_records": 0,
+          "source_fetched": true
+        }
+      }
+    },
+    "dwt_observation_tracker": {
+      "dwt.ca.car": {
+        "fingerprint": "592c97a518ab5a07afe7a6d45f85d4d8e5c9378605934715343820ff97586436",
+        "observation_at": "2026-12-13T20:02:46Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.ca.nexus": {
+        "fingerprint": "269ad45eec5b84af3fea9e2e056c0b772cd427bc262d23ecc17595140a1bf411",
+        "observation_at": "2026-12-13T20:02:46Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.ca.truck": {
+        "fingerprint": "269ad45eec5b84af3fea9e2e056c0b772cd427bc262d23ecc17595140a1bf411",
+        "observation_at": "2026-12-13T20:02:46Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.ca.operator_category": {
+        "fingerprint": "68902254e628040bd05224ec79c30f6bd44e68859d9fef5206fb4e352fea08be",
+        "observation_at": "2026-12-13T20:02:46Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.us.car": {
+        "fingerprint": "aa249d8956ba582521cdccc5bd38d8d4b5f0f49324ddad64a5f04df682171d0c",
+        "observation_at": "2026-12-13T20:02:50Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.us.nexus": {
+        "fingerprint": "5b80ea5461d109880cbb926e402192507049cc339861a5182b2f13ba1246ecf4",
+        "observation_at": "2026-12-13T20:02:50Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.us.truck": {
+        "fingerprint": "5b80ea5461d109880cbb926e402192507049cc339861a5182b2f13ba1246ecf4",
+        "observation_at": "2026-12-13T20:02:50Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      },
+      "dwt.us.operator_category": {
+        "fingerprint": "aa30a69d4aa1a7a9a8da971921fd18190890a612cfaa51d8921dfbc501665a2c",
+        "observation_at": "2026-12-13T20:02:50Z",
+        "first_seen_at": "2026-12-13T20:10:42Z"
+      }
+    }
   },
-  "directions": { "us": {}, "ca": {} },
-  "disclaimer": "Initial placeholder. GitHub Actions must run successfully before live readings are published."
+  "sources": {
+    "cbp": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:35Z",
+      "last_success_at": "2026-12-14T08:44:35Z",
+      "url": "https://bwt.cbp.gov/api/waittimes",
+      "coverage": 3
+    },
+    "cbsa": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:35Z",
+      "last_success_at": "2026-12-14T08:44:35Z",
+      "url": "https://www.cbsa-asfc.gc.ca/bwt-taf/menu-eng.html",
+      "coverage": 3
+    },
+    "cbsa_hours": {
+      "status": "ok",
+      "retrieved_at": "2026-12-13T18:02:44Z",
+      "last_success_at": "2026-12-13T18:02:44Z",
+      "url": "https://www.cbsa-asfc.gc.ca/data/cbsa-offices-services-bureaux-asfc-en.json",
+      "coverage": 3,
+      "cache_reused": true
+    },
+    "dwt": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:36Z",
+      "last_success_at": "2026-12-14T08:44:36Z",
+      "url": "https://api.dwtunnel.com/api/traffic/conditionspublic",
+      "coverage": 2
+    },
+    "ontario511": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:36Z",
+      "last_success_at": "2026-12-14T08:44:36Z",
+      "url": "https://511on.ca/api/v2/get/event",
+      "attribution": "Ontario 511 · Ontario Ministry of Transportation",
+      "coverage": 0
+    },
+    "ontario511_construction": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:36Z",
+      "last_success_at": "2026-12-14T08:44:36Z",
+      "url": "https://511on.ca/api/v2/get/constructionprojects",
+      "attribution": "Ontario 511 · Ontario Ministry of Transportation",
+      "coverage": 0
+    },
+    "ontario511_road_conditions": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:37Z",
+      "last_success_at": "2026-12-14T08:44:37Z",
+      "url": "https://511on.ca/api/v3/get/roadconditions",
+      "attribution": "Ontario 511 · Ontario Ministry of Transportation",
+      "coverage": 4
+    },
+    "ontario511_alerts": {
+      "status": "ok",
+      "retrieved_at": "2026-12-14T08:44:37Z",
+      "last_success_at": "2026-12-14T08:44:37Z",
+      "url": "https://511on.ca/api/v2/get/alerts",
+      "attribution": "Ontario 511 · Ontario Ministry of Transportation",
+      "coverage": 0
+    }
+  },
+  "supplemental": {
+    "dwt": {
+      "ca": {
+        "source": "DWT",
+        "observation_at": "2026-12-13T20:02:46Z",
+        "lane_counts": {
+          "car": 5,
+          "nexus": 1,
+          "truck": 1
+        },
+        "travel_time_category": "< 20"
+      },
+      "us": {
+        "source": "DWT",
+        "observation_at": "2026-12-13T20:02:50Z",
+        "lane_counts": {
+          "car": 4,
+          "nexus": 1,
+          "truck": 1
+        },
+        "travel_time_category": "< 20"
+      }
+    },
+    "ontario511_events": [],
+    "ontario511_construction": [],
+    "ontario511_road_conditions": [
+      {
+        "category": "road_condition",
+        "roadway": "401",
+        "description": "From North Talbot Road to Windsor",
+        "conditions": [
+          "Bare and wet road"
+        ],
+        "visibility": "Good",
+        "drifting": "No",
+        "region": "WR - Windsor - 1 W",
+        "last_updated": "2026-12-14T08:06:37Z",
+        "is_adverse": false
+      },
+      {
+        "category": "road_condition",
+        "roadway": "E.C. Row",
+        "description": "From Highway 3 to Ojibway Parkway",
+        "conditions": [
+          "Bare and wet road"
+        ],
+        "visibility": "Good",
+        "drifting": "No",
+        "region": "WR - Windsor - 1 W",
+        "last_updated": "2026-12-14T08:06:37Z",
+        "is_adverse": false
+      },
+      {
+        "category": "road_condition",
+        "roadway": "401",
+        "description": "From Essex Rd to North Talbot Rd",
+        "conditions": [
+          "No Report"
+        ],
+        "visibility": "Good",
+        "drifting": "No",
+        "region": "WR - Belle River - 1",
+        "last_updated": "2026-12-14T08:06:42Z",
+        "is_adverse": false
+      },
+      {
+        "category": "road_condition",
+        "roadway": "401",
+        "description": "From Hwy 401 Essex Rd. to Hwy 401 Furnival Rd.",
+        "conditions": [
+          "Bare and wet road"
+        ],
+        "visibility": "Good",
+        "drifting": "No",
+        "region": "WR - Kent Centre - 2",
+        "last_updated": "2026-12-14T08:06:50Z",
+        "is_adverse": false
+      }
+    ],
+    "ontario511_alerts": [],
+    "cbsa_nexus_hours": {
+      "gordie": {
+        "source": "CBSA",
+        "groups": [
+          {
+            "label": "Dedicated NEXUS lanes towards Canada",
+            "rows": [
+              {
+                "label": "Monday to Friday",
+                "start": "06:00",
+                "end": "23:00",
+                "custom": null
+              },
+              {
+                "label": "Weekends and Holidays",
+                "start": "08:00",
+                "end": "22:00",
+                "custom": null
+              }
+            ]
+          }
+        ]
+      },
+      "tunnel": {
+        "source": "CBSA",
+        "groups": [
+          {
+            "label": "Dedicated NEXUS lanes towards Canada",
+            "rows": [
+              {
+                "label": "Monday to Friday\n(except Holidays)",
+                "start": "07:00",
+                "end": "22:00",
+                "custom": null
+              },
+              {
+                "label": "Weekends and Holidays",
+                "start": "11:00",
+                "end": "19:00",
+                "custom": null
+              }
+            ]
+          }
+        ]
+      },
+      "ambassador": {
+        "source": "CBSA",
+        "groups": [
+          {
+            "label": "Dedicated NEXUS lanes towards Canada",
+            "rows": [
+              {
+                "label": "Lane One\nMonday to Friday\n(except Holidays)",
+                "start": "07:00",
+                "end": "00:00",
+                "custom": null
+              },
+              {
+                "label": "Lane One\nWeekends and Holidays",
+                "start": "08:00",
+                "end": "22:00",
+                "custom": null
+              },
+              {
+                "label": "Lane Two\nMonday to Friday \n(except holidays)",
+                "start": "14:00",
+                "end": "21:00",
+                "custom": null
+              },
+              {
+                "label": "Lane Three\nMonday to Friday \n(except holidays)",
+                "start": "15:00",
+                "end": "19:00",
+                "custom": null
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "directions": {
+    "us": {
+      "ambassador": {
+        "source": "CBP",
+        "standard": {
+          "minutes": 0,
+          "status": "reported",
+          "observation_at": "2026-12-14T08:00:00Z",
+          "lanes_open": 2,
+          "reported_status": "no delay"
+        },
+        "nexus": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "ready": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "commercial": {
+          "minutes": 0,
+          "status": "reported",
+          "observation_at": "2026-12-14T08:00:00Z",
+          "lanes_open": 3,
+          "reported_status": "no delay"
+        },
+        "fast": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "pedestrian": {
+          "minutes": null,
+          "status": "not_applicable",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "N/A"
+        },
+        "passenger_max_lanes": 18,
+        "commercial_max_lanes": 13,
+        "published_port_hours": "24 hrs/day",
+        "port_status": "Open",
+        "notice": "A Ready Lane is available from 11am-2pm Monday through Friday.  More at: https://www.cbp.gov/travel"
+      },
+      "gordie": {
+        "source": "CBP",
+        "standard": {
+          "minutes": 0,
+          "status": "reported",
+          "observation_at": "2026-12-14T08:00:00Z",
+          "lanes_open": 2,
+          "reported_status": "no delay"
+        },
+        "nexus": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "ready": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "commercial": {
+          "minutes": 5,
+          "status": "reported",
+          "observation_at": "2026-12-14T08:00:00Z",
+          "lanes_open": 2,
+          "reported_status": "no delay"
+        },
+        "fast": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "pedestrian": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "passenger_max_lanes": 21,
+        "commercial_max_lanes": 15,
+        "published_port_hours": "24 hrs/day",
+        "port_status": "Open",
+        "notice": null
+      },
+      "tunnel": {
+        "source": "CBP",
+        "standard": {
+          "minutes": 0,
+          "status": "reported",
+          "observation_at": "2026-12-14T08:00:00Z",
+          "lanes_open": 2,
+          "reported_status": "no delay"
+        },
+        "nexus": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "ready": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "commercial": {
+          "minutes": null,
+          "status": "closed",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "Lanes Closed"
+        },
+        "fast": {
+          "minutes": null,
+          "status": "not_applicable",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "N/A"
+        },
+        "pedestrian": {
+          "minutes": null,
+          "status": "not_applicable",
+          "observation_at": null,
+          "lanes_open": null,
+          "reported_status": "N/A"
+        },
+        "passenger_max_lanes": 10,
+        "commercial_max_lanes": 1,
+        "published_port_hours": "24 hrs/day",
+        "port_status": "Open",
+        "notice": "A Ready Lane is available from 11am-2pm Monday through Friday.  More at: https://www.cbp.gov/travel"
+      }
+    },
+    "ca": {
+      "tunnel": {
+        "source": "CBSA",
+        "standard": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T08:15:00Z",
+          "lanes_open": null
+        },
+        "commercial": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T08:15:00Z",
+          "lanes_open": null
+        },
+        "nexus": null,
+        "port_status": null,
+        "notice": null
+      },
+      "ambassador": {
+        "source": "CBSA",
+        "standard": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T08:15:00Z",
+          "lanes_open": null
+        },
+        "commercial": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T08:15:00Z",
+          "lanes_open": null
+        },
+        "nexus": null,
+        "port_status": null,
+        "notice": null
+      },
+      "gordie": {
+        "source": "CBSA",
+        "standard": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T07:15:00Z",
+          "lanes_open": null
+        },
+        "commercial": {
+          "status": "reported",
+          "minutes": 0,
+          "observation_at": "2026-12-14T07:15:00Z",
+          "lanes_open": null
+        },
+        "nexus": null,
+        "port_status": null,
+        "notice": null
+      }
+    }
+  },
+  "disclaimer": "Official border inspection wait estimates only; road approach delays excluded."
 }
