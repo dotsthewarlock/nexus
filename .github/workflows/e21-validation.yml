@@ -1,7 +1,7 @@
-name: Nexus E2.1 hosted synthetic acceptance
+name: Nexus E2.2 independent evidence isolation (partial acceptance)
 on:
   push:
-    branches: [prep-e21-resilience]
+    branches: [prep-e22-evidence-isolation]
 permissions:
   contents: read
 jobs:
@@ -19,15 +19,29 @@ jobs:
       - name: Exact candidate and protected boundaries
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor 6146729102be310765631ee36d7f0f2d043690fa HEAD
-          git diff --exit-code 6146729102be310765631ee36d7f0f2d043690fa HEAD -- policy.json scripts/fetch_live.py scripts/collection_budget.py ops/cloudflare
+          git merge-base --is-ancestor 37bdd3d70f30c39c245da2973c7792bf84c1d10a HEAD
           python - <<'PY'
           import subprocess
-          changed=set(subprocess.check_output(['git','diff','--name-only','6146729102be310765631ee36d7f0f2d043690fa','HEAD'],text=True).splitlines())
-          allowed={'scripts/collection_admission.py','scripts/operations_diagnostics.py','scripts/verify_publication.py','tests/test_collection_admission.py','tests/test_operations_diagnostics.py','.github/workflows/publish.yml','.github/workflows/tests.yml','.github/workflows/e21-validation.yml','README.md','AGENTS.md','CHECKPOINT.md'}
-          assert changed <= allowed, changed-allowed
+          from pathlib import Path
+          base='37bdd3d70f30c39c245da2973c7792bf84c1d10a'
+          paths=set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          assert paths=={'.github/workflows/publish.yml','.github/workflows/e21-validation.yml'},paths
+          text=Path('.github/workflows/publish.yml').read_text()
+          old=subprocess.check_output(['git','show',base+':.github/workflows/publish.yml'],text=True)
+          def step(src,name):
+              return src.split('      - name: '+name+'\n',1)[1].split('      - ',1)[0]
+          assert 'id: snapshot_validation' in step(text,'Validate published snapshot schema')
+          for name in ['Audit scheduled collection cadence (informational)','Archive snapshot (rolling 30-day retention)']:
+              s=step(text,name)
+              assert "if: always() && steps.snapshot_validation.outcome == 'success'" in s
+              assert 'continue-on-error: true' in s and 'timeout-minutes:' in s
+              assert text.index('      - name: Deploy Pages') < text.index('      - name: '+name)
+          assert 'retention-days: 30' in step(text,'Archive snapshot (rolling 30-day retention)')
+          for name in ['Shared collection admission','Reserve collection before provider access','Collect official data','Wait for Pages artifact metadata','Deploy Pages','Verify public Pages files after deployment','Archive operational diagnostics (best effort)','Archive sanitized collection diagnostics (best effort)']:
+              assert step(text,name)==step(old,name),name
+          assert text[:text.index('    steps:')]==old[:old.index('    steps:')]
+          print('PASS optional evidence moved after publication, bounded best effort; exact admission, provider and publication guards unchanged')
           PY
-          python -m compileall -q scripts
       - name: Hosted synthetic collector regression
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -v

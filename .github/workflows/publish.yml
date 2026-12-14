@@ -79,26 +79,12 @@ jobs:
           python scripts/collection_admission.py verify
           python scripts/fetch_live.py --output data/live.json --previous /tmp/nexus-previous.json --diagnostics /tmp/nexus-collection-diagnostics.json --reservation /tmp/nexus-admission.json
       - name: Validate published snapshot schema
+        id: snapshot_validation
         if: steps.admission.outputs.admitted == 'true'
         run: python scripts/validate_snapshot.py data/live.json
       - name: Report collection health
         if: steps.admission.outputs.admitted == 'true'
         run: python scripts/report_health.py data/live.json
-      - name: Audit scheduled collection cadence (informational)
-        if: steps.admission.outputs.admitted == 'true'
-        # Reads GitHub Actions run history and workflow revision; the audit is
-        # only evaluated when a job runs and cannot restart a missed schedule.
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/audit_schedule.py
-      - name: Archive snapshot (rolling 30-day retention)
-        if: steps.admission.outputs.admitted == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: nexus-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
-          path: data/live.json
-          retention-days: 30
-          compression-level: 9
       - name: Test tunnel camera timing policy
         if: steps.admission.outputs.admitted == 'true'
         run: node tests/camera_timeout_lab.test.cjs
@@ -195,6 +181,25 @@ jobs:
           if test -f site/data/capture-history.json; then
             python scripts/capture_history.py verify site/data/capture-history.json
           fi
+      - name: Audit scheduled collection cadence (informational)
+        if: always() && steps.snapshot_validation.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        # Reads GitHub Actions run history and workflow revision; the audit is
+        # only evaluated when a job runs and cannot restart a missed schedule.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/audit_schedule.py
+      - name: Archive snapshot (rolling 30-day retention)
+        if: always() && steps.snapshot_validation.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: data/live.json
+          retention-days: 30
+          compression-level: 9
       - name: Archive operational diagnostics (best effort)
         if: always()
         continue-on-error: true
