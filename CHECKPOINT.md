@@ -1,6 +1,14 @@
 # Nexus — authoritative continuation
 
-**Current disposition: N3.2A preflight partially accepted; G5A HOLD.** N3.1 simplified disabled-runtime acceptance remains complete. Replacement disabled; legacy E2.1 remains production. No retirement, seeding, activation, provider probes, publication, purchases or additional infrastructure authorized. G8 HOLD. Sole living checkpoint; earlier entries superseded where inconsistent.
+**Current disposition: Accelerated controlled deployment authorized under Q1–Q7, conditional on G5A; execution stopped at unmet essential access gates.** N3.1 accepted in disabled scope. E2.1 remains production. No retirement, state transfer, activation or publication performed. G8 HOLD. Sole living checkpoint; earlier entries superseded where inconsistent.
+
+## Accelerated controlled deployment — prerequisite reconciliation
+
+All three known provider-capable workflow identities individually verified active: publish.yml 422950649, tests.yml 424053047, probe-browser-access.yml 424062470. Reviewed direct commands in five other current main workflow files; no additional direct live provider invocation identified in these commands; this is not exhaustive historical or transitive verification. GitHub connected interface permits individual workflow GET but has no supported full workflow enumeration, disable/cancel or workflow_dispatch action. Prior collection-list rejection retained; no bypass. Stranded run 47899952836 excluded from independent operational blocking per owner direction, contingent on demonstrating its workflow cannot execute late. No further investigation of the run itself. Complete inventory and prevention of future/late provider execution remain mandatory.
+
+Cloudflare current readback: exact N2 revision c2b75bf23c553f69cf34aa836572b6cdb1741e69, version 00aa4274-d368-4d6e-8f9e-be2659eeabf4 100%, hard flag false, workers.dev and previews false, schedules empty. Main 37bdd3d70f30c39c245da2973c7792bf84c1d10a unchanged; watchdog cron unchanged; latest observed main publisher run 49239809624 success. No redundant runtime tests or privileged invocation retry. Current interfaces do not establish secure privileged invocation after earlier execution safety block. Do not bypass. Existing hosted acceptance, live public read, snapshot compatibility and favorable observed capacity retained.
+
+G5A remains HOLD. Need an authorized supported operational interface capable of secure privileged status/stop/export and GitHub Actions inventory, disable/drain and approved static dispatch. Establish capability before interrupting legacy; no additional infrastructure or credential disclosure. Resume under existing conditional GO when these interfaces are available and mandatory evidence established; do not repeat same blocked Chat-mode calls. No background work. No purchases or provider probes. G8 HOLD.
 
 ## N3.2A controlled transition preflight
 
