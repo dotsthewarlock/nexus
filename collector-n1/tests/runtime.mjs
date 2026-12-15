@@ -87,7 +87,7 @@ export default {async test(_controller,env){
  const manifest=await (await ic(new Request(url(ipath),{headers:iauth}))).json(),compact=await (await ic(new Request(url(ipath+'/compact'),{headers:iauth}))).json();
  check(manifest.schema==='nexus-source-manifest-v2'&&manifest.entries.length===3,'permission gated actual scheduled capture');
  check(compact.entries.length===8&&compact.entries.filter(e=>e.meta.reason==='permission_omitted').length===5,'all eight attempt dispositions');
- check(manifest.entries.every(e=>e.meta.hash&&e.association?.snapshot_at),'exact normalized association');
+ check(manifest.entries.every(e=>e.meta.hash&&e.association?.snapshot_at&&e.association.projection),'exact normalized association and projection');
  const m=manifest.entries.find(e=>e.meta.source==='cbp').meta,chunk=await ic(new Request(url(ipath+'/chunk?source=cbp&hash='+m.hash+'&part=0'),{headers:iauth}));
  check(chunk.ok&&!chunk.headers.has('Access-Control-Allow-Origin')&&(await chunk.arrayBuffer()).byteLength===m.bytes,'bounded private binary export');
  const publicEvidence=await (await ic(new Request(url('/evidence')))).json();check(!JSON.stringify(publicEvidence).includes(m.hash),'raw hash not public');

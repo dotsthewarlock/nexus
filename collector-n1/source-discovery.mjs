@@ -48,7 +48,7 @@ export class DiscoveryStore{
  usage(k){return this.sql.exec('SELECT bytes,refs FROM sd_usage WHERE bucket=?',k).toArray()[0]??{bytes:0,refs:0}}
  adjust(k,b,r){this.sql.exec('INSERT INTO sd_usage(bucket,bytes,refs) VALUES(?,?,?) ON CONFLICT(bucket) DO UPDATE SET bytes=bytes+excluded.bytes,refs=refs+excluded.refs',k,b,r)}
  compact(meta,now){
-  const c={source:meta.source,sequence:meta.sequence,attempt:meta.attempt,at:meta.received,bytes:meta.bytes,transport:meta.transport,normalization:meta.normalization,reason:meta.reason,hash:meta.hash,run:meta.run,revision:meta.revision,trial:meta.trial,http:meta.http,started:meta.started,received:meta.received,parser:meta.parser,committed:meta.committed??null,snapshot_at:meta.snapshot_at??null},json=JSON.stringify(c),b=size(json),u=this.usage('metadata'),r=this.usage('compact');
+  const c={source:meta.source,sequence:meta.sequence,attempt:meta.attempt,at:meta.received,bytes:meta.bytes,transport:meta.transport,normalization:meta.normalization,reason:meta.reason,hash:meta.hash,run:meta.run,revision:meta.revision,trial:meta.trial,http:meta.http,started:meta.started,received:meta.received,parser:meta.parser,committed:meta.committed??null,snapshot_at:meta.snapshot_at??null,parse_at:meta.parse_at??null},json=JSON.stringify(c),b=size(json),u=this.usage('metadata'),r=this.usage('compact');
   if(r.refs>=COMPACT_ROWS||u.bytes+b>META_CAP)return false;
   this.sql.exec('INSERT INTO sd_compact(source,sequence,attempt,at,bytes,meta) VALUES(?,?,?,?,?,?)',meta.source,meta.sequence,meta.attempt,now,b,json);
   this.adjust('metadata',b,0);this.adjust('compact',b,1);return true
@@ -77,7 +77,7 @@ export class DiscoveryStore{
    if(!retain)return {status:'compact_only',reason:m.reason};
    if(body&&!sample){
     this.sql.exec('INSERT INTO sd_sample(source,hash,bytes) VALUES(?,?,?)',m.source,m.hash,body.byteLength);
-    for(let off=0,part=0;off<body.byteLength;off+=CHUNK,part++){const chunk=body.slice(off,off+CHUNK);this.sql.exec('INSERT INTO sd_chunk(source,hash,part,body) VALUES(?,?,?,?)',m.source,m.hash,part,chunk.buffer)}
+    for(let off=0,part=0;off<Math.max(1,body.byteLength);off+=CHUNK,part++){const chunk=body.slice(off,off+CHUNK);this.sql.exec('INSERT INTO sd_chunk(source,hash,part,body) VALUES(?,?,?,?)',m.source,m.hash,part,chunk.buffer)}
     this.adjust(group,body.byteLength,0);
    }
    this.sql.exec('INSERT INTO sd_capture(source,sequence,attempt,bytes,meta) VALUES(?,?,?,?,?)',m.source,m.sequence,m.attempt,b,json);

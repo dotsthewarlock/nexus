@@ -102,3 +102,17 @@ test('optional scheduled CBP capture parity, exact bytes, malformed, oversize, n
  const before=process.cpuUsage();for(let i=0;i<8;i++){const z=await execute({captureCBP:true});await prepareDiagnostic(z.cbpDiagnostic,lease,revision,NOW,z.snapshot,env,secret)}
  const used=process.cpuUsage(before);console.log('CBP_DIAGNOSTIC_SYNTHETIC_CPU_MEAN_MS='+((used.user+used.system)/8000).toFixed(3));assert((used.user+used.system)/8000<=100);
 });
+
+import {captureSession,configuredTrial,BUFFER,discoveryRoute,discoveryAuth} from '../discovery-integration.mjs';
+import {trialConfig,BODY_CAP} from '../source-discovery.mjs';
+test('unified discovery tap preserves public parity, actual fallback and 429 accounting, and cumulative buffer',async()=>{
+ const cfg={id:'b'.repeat(40),start:NOW-1000,sources:keys},trial=trialConfig(cfg),ds=captureSession(trial,()=>NOW);
+ const calls=[],fetcher=async u=>{calls.push(u);if(u.includes('menu-eng'))return new Response('bad');if(u.includes('/get/event'))return new Response('unread error body',{status:429});return fixture(u)};
+ const r=await execute({fetcher,discovery:ds}),baseline=await execute({fetcher});
+ assert.deepEqual(r,baseline);assert.equal(ds.records.length,r.events.length);assert.deepEqual(ds.records.filter(x=>x.source==='cbsa').map(x=>[x.attempt,x.normalization,x.transport]),[[1,'invalid_payload','ok'],[2,'ok','ok']]);assert.equal(ds.records.find(x=>x.source==='ontario511').transport,'rate_limited');assert.equal(ds.records.find(x=>x.source==='ontario511').held,0);assert(!ds.records.some(x=>x.source==='ontario511_construction'));
+ const demand=captureSession(trial,()=>NOW);await execute({discovery:demand,trigger:'demand'});assert.equal(demand.records.length,0);
+ const full=captureSession(trial,()=>NOW),payload=new Uint8Array(BODY_CAP);for(const source of ['cbp','cbsa','dwt']){const tap=full.tap(source,1);tap.chunk(payload);tap.finish();tap.done('ok');tap.record('invalid_payload')}
+ assert.equal(full.records.reduce((n,x)=>n+x.held,0),2*BODY_CAP);assert(2*BODY_CAP<=BUFFER);assert(full.records[2].capacity&&full.records[2].held===0);
+ const denied=captureSession(trialConfig({...cfg,sources:['cbp']}),()=>NOW),tap=denied.tap('dwt',1);tap.chunk(payload);tap.finish();tap.done('ok');tap.record('ok');assert.equal(denied.records[0].held,0);
+ const req=p=>new Request('https://fixture.invalid'+p);assert.equal(configuredTrial({}),null);assert.equal(discoveryRoute(req('/diagnostics/source?after=0&after=1')),null);assert.equal(discoveryRoute(req('/diagnostics/source/chunk?source=cbp&hash='+'a'.repeat(64)+'&part=8')),null);assert.equal(await discoveryAuth(req('/diagnostics/source'),{}),false);
+});
