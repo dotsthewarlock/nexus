@@ -1,3 +1,4 @@
+import {DiscoveryStore,prepareResponse,trialConfig,phase,ACQUIRE,REVIEW,COMPACT_TTL,BODY_CAP,CHUNK,MIB,allocations} from '../source-discovery.mjs';
 import worker,{NexusCollector as Collector} from '../worker.mjs';
 import {Store} from '../storage.mjs';
 import {CbpDiagnosticStore,prepareDiagnostic,CAP,BUDGET,ROWS,TTL} from '../cbp-diagnostics.mjs';
@@ -18,6 +19,29 @@ export class NexusCollector extends Collector{
 }
 export class DisabledCollector extends Collector{constructor(ctx,env){super(ctx,{...env,NEXUS_COLLECT_ENABLED:'false'})}}
 export class InvalidCollector extends Collector{constructor(ctx,env){super(ctx,{...env,NEXUS_STARTUP:'{}'})}}
+export class DiscoveryHarness{
+ constructor(ctx){this.ctx=ctx}
+ async fetch(){
+ const now=Date.now(),start=now-1000,config={id:'b'.repeat(40),start,sources:['cbp','cbsa','dwt']},t=trialConfig(config),ds=new DiscoveryStore(this.ctx.storage);
+ ds.initialize(config);ds.initialize(config);let refused=false;try{ds.initialize({...config,start:now})}catch{refused=true}check(refused,'immutable trial');
+ check(phase(t,t.end)==='frozen'&&phase(t,t.expires)==='expired','absolute lifecycle');
+ const fixture=(source,sequence,body,attempt=1)=>({source,sequence,attempt,revision:'a'.repeat(40),run:String(sequence),started:start,received:now,bytes:body.length,body,complete:true,http:200,transport:'ok',normalization:'ok',parser:'a'.repeat(40),headers:{age:'5','set-cookie':'private','etag':'fixture'}});
+ const large=new Uint8Array(BODY_CAP).fill(97);large[0]=42;large[large.length-1]=43;
+ const a=await prepareResponse(fixture('cbp',1,large),config,now);
+ check((await ds.add(a,now)).reason==='complete','max body accepted');
+ check(ds.usage('cbp').bytes===BODY_CAP,'binary exact accounting');
+ check(ds.chunk('cbp',a.meta.hash,0,now).byteLength===CHUNK&&ds.chunk('cbp',a.meta.hash,7,now).byteLength===BODY_CAP-7*CHUNK,'bounded chunk read');
+ const b=await prepareResponse(fixture('cbp',2,large),config,now);check((await ds.add(b,now)).status==='retained','distinct reference');check(ds.usage('cbp').bytes===BODY_CAP,'dedup exact');
+ check((await ds.add(b,now)).status==='duplicate','idempotent reference');
+ const s=await prepareResponse(fixture('ontario511',1,new Uint8Array([1])),config,now);check(s.meta.reason==='permission_omitted'&&!s.body,'permission gate');check((await ds.add(s,now)).status==='compact_only','permission metadata only');
+ const secret=await prepareResponse(fixture('cbsa',1,new TextEncoder().encode('synthetic-token')),config,now,['synthetic-token']);check(secret.meta.reason==='sensitive_omitted'&&!secret.body,'sensitive omitted');await ds.add(secret,now);
+ const malformed=await prepareResponse({...fixture('cbsa',2,new Uint8Array([33]),2),normalization:'invalid_payload'},config,now);check(malformed.meta.reason==='complete','normalization failure body retained');await ds.add(malformed,now);
+ const d=await prepareResponse(fixture('dwt',1,large),config,now);await ds.add(d,now);large[0]=44;const e=await prepareResponse(fixture('dwt',2,large),config,now);await ds.add(e,now);large[0]=45;const overflow=await prepareResponse(fixture('dwt',3,large),config,now);check((await ds.add(overflow,now)).reason==='capacity_omitted','protected provider cap');check(ds.usage('dwt').bytes===2*BODY_CAP&&ds.usage('cbp').bytes===BODY_CAP,'no cross-provider borrowing');
+ check(ds.manifest(0,t.end).length===7,'frozen manifest');check(ds.chunk('cbp',a.meta.hash,0,t.expires)===null&&ds.manifest(0,t.expires).length===0,'expired private read denied');check(ds.prune(t.expires),'bounded cleanup');check(ds.usage('cbp').bytes===0&&ds.usage('dwt').bytes===0&&ds.usage('raw').refs===0,'cleanup accounting');check(ds.compactPage(0,t.expires).length===8,'compact history retained');ds.prune(now+COMPACT_TTL);check(ds.compactPage(0,now+COMPACT_TTL).length===0&&ds.usage('metadata').bytes===0,'compact expiry');
+ check(a.meta.headers.age==='5'&&!('set-cookie' in a.meta.headers),'header allowlist');
+ console.log('PASS 084 independent discovery storage: fixed lifecycle, full 8 MB body, binary chunks, exact dedup, permission, secret omission, fallback evidence, source quota, freeze, expiry and compact history');return new Response('ok');
+ }
+}
 export class StorageHarness{
  constructor(ctx){this.ctx=ctx}
  async fetch(){
@@ -56,5 +80,6 @@ export default {async test(_controller,env){
  check(drained.sequence===1&&drained.alarm===null,'drain no alarm');await wait(200);check((await stat(busyCall)).sequence===1,'no further collection');
  for(const [binding,expected] of [[env.DISABLED,200],[env.INVALID,409]]){const st=binding.get(binding.idFromName('fixture')),dc=req=>st.fetch(req);check((await tick(dc)).status===expected,'disabled or invalid configuration');const v=await stat(dc);check(v.sequence===0&&v.alarm===null,'no collection or alarm')}
  const result=await env.HARNESS.get(env.HARNESS.idFromName('crash')).fetch('https://harness.test/');check(await result.text()==='ok','SQLite recovery harness');
+ const discovery=await env.DISCOVERY.get(env.DISCOVERY.idFromName('synthetic-only')).fetch('https://harness.test/');check(await discovery.text()==='ok','discovery harness');
  console.log('PASS pinned workerd SQLite: configuration cold start, internal-only bootstrap, unattended alarm, terminal stop/drain, exact public evidence and recovery');
 }};

@@ -1,7 +1,7 @@
-name: Nexus CBP private diagnostic acceptance
+name: Nexus 0.8.4 independent discovery core acceptance
 on:
   push:
-    branches: [validate-n1-cbp-diagnostics-082]
+    branches: [validate-n1-source-discovery-084]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor cc404c63aae6c12d418648576efe127315bb1052 HEAD
-          git diff --name-only cc404c63aae6c12d418648576efe127315bb1052 HEAD | grep -vE '^(collector-n1/(cbp-diagnostics\.mjs|collector\.mjs|coordinator\.mjs|worker\.mjs|README\.md|tests/(collector\.test\.mjs|runtime\.capnp|runtime\.mjs))|\.github/workflows/cbp-diagnostics-validation\.yml)$' > /tmp/unexpected || true
+          git diff --name-only cc404c63aae6c12d418648576efe127315bb1052 HEAD | grep -vE '^(collector-n1/(cbp-diagnostics\.mjs|source-discovery\.mjs|collector\.mjs|coordinator\.mjs|worker\.mjs|README\.md|tests/(collector\.test\.mjs|runtime\.capnp|runtime\.mjs))|\.github/workflows/cbp-diagnostics-validation\.yml)$' > /tmp/unexpected || true
           test ! -s /tmp/unexpected
           find collector-n1 -name '*.mjs' -exec node --check {} \;
           node --check dashboard.js
