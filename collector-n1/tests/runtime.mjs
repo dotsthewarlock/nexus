@@ -17,6 +17,7 @@ export class NexusCollector extends Collector{
   return super.fetch(req)
  }
 }
+export class IntegratedCollector extends Collector{constructor(ctx,env){super(ctx,{...env,NEXUS_STARTUP:JSON.stringify(configuration(Date.now())),NEXUS_DISCOVERY_ENABLED:'true',NEXUS_DISCOVERY_TOKEN:'fixture_only_abcdefghijklmnopqrstuvwxyz_123456789',NEXUS_DISCOVERY_TRIAL:JSON.stringify({id:'d'.repeat(40),start:Date.now()-1000,sources:['cbp','cbsa','cbsa_hours']})})}}
 export class DisabledCollector extends Collector{constructor(ctx,env){super(ctx,{...env,NEXUS_COLLECT_ENABLED:'false'})}}
 export class InvalidCollector extends Collector{constructor(ctx,env){super(ctx,{...env,NEXUS_STARTUP:'{}'})}}
 export class DiscoveryHarness{
@@ -80,6 +81,17 @@ export default {async test(_controller,env){
  check(drained.sequence===1&&drained.alarm===null,'drain no alarm');await wait(200);check((await stat(busyCall)).sequence===1,'no further collection');
  for(const [binding,expected] of [[env.DISABLED,200],[env.INVALID,409]]){const st=binding.get(binding.idFromName('fixture')),dc=req=>st.fetch(req);check((await tick(dc)).status===expected,'disabled or invalid configuration');const v=await stat(dc);check(v.sequence===0&&v.alarm===null,'no collection or alarm')}
  const result=await env.HARNESS.get(env.HARNESS.idFromName('crash')).fetch('https://harness.test/');check(await result.text()==='ok','SQLite recovery harness');
+ const integrated=env.INTEGRATED.get(env.INTEGRATED.idFromName('synthetic-only')),ic=req=>integrated.fetch(req);check((await tick(ic)).ok,'integrated start');await poll(()=>stat(ic),v=>v.sequence===1&&v.snapshot_at&&!v.in_flight&&!v.lease);
+ const ipath='/diagnostics/source',iauth={Authorization:'Bearer fixture_only_abcdefghijklmnopqrstuvwxyz_123456789'};
+ check((await ic(new Request(url(ipath)))).status===404,'v2 private denied');
+ const manifest=await (await ic(new Request(url(ipath),{headers:iauth}))).json(),compact=await (await ic(new Request(url(ipath+'/compact'),{headers:iauth}))).json();
+ check(manifest.schema==='nexus-source-manifest-v2'&&manifest.entries.length===3,'permission gated actual scheduled capture');
+ check(compact.entries.length===8&&compact.entries.filter(e=>e.meta.reason==='permission_omitted').length===5,'all eight attempt dispositions');
+ check(manifest.entries.every(e=>e.meta.hash&&e.association?.snapshot_at),'exact normalized association');
+ const m=manifest.entries.find(e=>e.meta.source==='cbp').meta,chunk=await ic(new Request(url(ipath+'/chunk?source=cbp&hash='+m.hash+'&part=0'),{headers:iauth}));
+ check(chunk.ok&&!chunk.headers.has('Access-Control-Allow-Origin')&&(await chunk.arrayBuffer()).byteLength===m.bytes,'bounded private binary export');
+ const publicEvidence=await (await ic(new Request(url('/evidence')))).json();check(!JSON.stringify(publicEvidence).includes(m.hash),'raw hash not public');
+ console.log('PASS 084 integrated scheduled capture, permission omissions, secure manifest, joined evidence and chunk export');
  const discovery=await env.DISCOVERY.get(env.DISCOVERY.idFromName('synthetic-only')).fetch('https://harness.test/');check(await discovery.text()==='ok','discovery harness');
  console.log('PASS pinned workerd SQLite: configuration cold start, internal-only bootstrap, unattended alarm, terminal stop/drain, exact public evidence and recovery');
 }};

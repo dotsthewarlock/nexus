@@ -6,6 +6,7 @@ const config :Workerd.Config = (
     (name = "tests/runtime.mjs", esModule = embed "runtime.mjs"),
     (name = "worker.mjs", esModule = embed "../worker.mjs"),
     (name = "source-discovery.mjs", esModule = embed "../source-discovery.mjs"),
+    (name = "discovery-integration.mjs", esModule = embed "../discovery-integration.mjs"),
     (name = "cbp-diagnostics.mjs", esModule = embed "../cbp-diagnostics.mjs"),
     (name = "lifecycle.mjs", esModule = embed "../lifecycle.mjs"),
     (name = "export.mjs", esModule = embed "../export.mjs"),
@@ -28,6 +29,7 @@ const config :Workerd.Config = (
     (className = "NexusCollector", uniqueKey = "nexus-n1-synthetic", enableSql = true),
     (className = "StorageHarness", uniqueKey = "nexus-n1-recovery", enableSql = true),
     (className = "DiscoveryHarness", uniqueKey = "nexus-n1-discovery-084", enableSql = true),
+    (className = "IntegratedCollector", uniqueKey = "nexus-n1-integrated-084", enableSql = true),
     (className = "DisabledCollector", uniqueKey = "nexus-n2-disabled", enableSql = true),
     (className = "InvalidCollector", uniqueKey = "nexus-n21-invalid", enableSql = true)
    ],
@@ -36,6 +38,7 @@ const config :Workerd.Config = (
     (name = "NEXUS_COLLECTOR", durableObjectNamespace = "NexusCollector"),
     (name = "HARNESS", durableObjectNamespace = "StorageHarness"),
     (name = "DISCOVERY", durableObjectNamespace = "DiscoveryHarness"),
+    (name = "INTEGRATED", durableObjectNamespace = "IntegratedCollector"),
     (name = "DISABLED", durableObjectNamespace = "DisabledCollector"),
     (name = "INVALID", durableObjectNamespace = "InvalidCollector"),
     (name = "NEXUS_COLLECT_ENABLED", text = "true"),

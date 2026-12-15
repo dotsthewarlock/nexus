@@ -1,4 +1,4 @@
-// Inactive preparation module: no network, binding, scheduler or public route.
+// Bounded private evidence storage; no network or scheduling dependency.
 // Explicit source permission and fixed trial clock are required before storage.
 export const MIB=1048576, BODY_CAP=8000000, CHUNK=MIB, REF_CAP=4096, META_CAP=16*MIB;
 export const ACQUIRE=48*3600000, REVIEW=7*86400000, COMPACT_TTL=30*86400000, COMPACT_ROWS=40000;
@@ -22,10 +22,11 @@ export async function prepareResponse(input,trial,now,secrets=[]){
  if(!input||!own(groups,input.source)||!integer(input.sequence)||input.sequence===0||!integer(input.attempt)||input.attempt<1||input.attempt>(input.source==='cbsa'?2:1)||!revision(input.revision)||typeof input.run!=='string'||!/^\d{1,20}$/.test(input.run)||!integer(input.started)||!integer(input.received)||input.received<input.started||input.received>now||!integer(input.bytes)||!outcomes.has(input.transport))throw Error('invalid response identity');
  const config=trialConfig(trial),sensitive=x=>secrets.some(s=>typeof s==='string'&&s.length>0&&(x.includes(s)||x.includes(encodeURIComponent(s))))||/(?:[?&]|\\u0026)(?:api_?key|access_token|token|signature)=/i.test(x);
  const safe={};for(const k of headers){const v=input.headers?.[k];if(typeof v==='string'&&v.length<=256&&!sensitive(v))safe[k]=v}
- const m={schema:'nexus-source-capture-v2',trial:config.id,source:input.source,sequence:input.sequence,attempt:input.attempt,revision:input.revision,run:input.run,started:input.started,received:input.received,bytes:input.bytes,http:Number.isInteger(input.http)&&input.http>=100&&input.http<=599?input.http:null,transport:input.transport,headers:safe,normalization:['ok','invalid_payload','deadline','not_attempted'].includes(input.normalization)?input.normalization:'not_attempted',parser:revision(input.parser)?input.parser:null,hash:null,reason:'not_read'};
+ const m={schema:'nexus-source-capture-v2',trial:config.id,source:input.source,sequence:input.sequence,attempt:input.attempt,revision:input.revision,run:input.run,started:input.started,received:input.received,bytes:input.bytes,http:Number.isInteger(input.http)&&input.http>=100&&input.http<=599?input.http:null,transport:input.transport,headers:safe,normalization:['ok','invalid_payload','deadline','not_attempted'].includes(input.normalization)?input.normalization:'not_attempted',parser:typeof input.parser==='string'&&/^[a-f0-9]{40}:[a-f0-9]{40}$/.test(input.parser)?input.parser:null,hash:null,reason:'not_read'};
  let body=input.body instanceof Uint8Array?input.body:null;
  if(phase(config,now)!=='active'||phase(config,input.started)!=='active'||input.received>=config.end){m.reason='inactive';body=null}
  else if(!config.sources.includes(input.source)){m.reason='permission_omitted';body=null}
+ else if(input.capacity){m.reason='capacity_omitted';body=null}
  else if(input.bytes>BODY_CAP){m.reason='oversize';body=null}
  else if(input.transport!=='ok'||!input.complete||!body||body.byteLength!==input.bytes){m.reason=input.bytes?'incomplete':'not_read';body=null}
  else if(sensitive(dec.decode(body))){m.reason='sensitive_omitted';body=null}
@@ -47,7 +48,7 @@ export class DiscoveryStore{
  usage(k){return this.sql.exec('SELECT bytes,refs FROM sd_usage WHERE bucket=?',k).toArray()[0]??{bytes:0,refs:0}}
  adjust(k,b,r){this.sql.exec('INSERT INTO sd_usage(bucket,bytes,refs) VALUES(?,?,?) ON CONFLICT(bucket) DO UPDATE SET bytes=bytes+excluded.bytes,refs=refs+excluded.refs',k,b,r)}
  compact(meta,now){
-  const c={source:meta.source,sequence:meta.sequence,attempt:meta.attempt,at:meta.received,bytes:meta.bytes,transport:meta.transport,normalization:meta.normalization,reason:meta.reason,hash:meta.hash},json=JSON.stringify(c),b=size(json),u=this.usage('metadata'),r=this.usage('compact');
+  const c={source:meta.source,sequence:meta.sequence,attempt:meta.attempt,at:meta.received,bytes:meta.bytes,transport:meta.transport,normalization:meta.normalization,reason:meta.reason,hash:meta.hash,run:meta.run,revision:meta.revision,trial:meta.trial,http:meta.http,started:meta.started,received:meta.received,parser:meta.parser,committed:meta.committed??null,snapshot_at:meta.snapshot_at??null},json=JSON.stringify(c),b=size(json),u=this.usage('metadata'),r=this.usage('compact');
   if(r.refs>=COMPACT_ROWS||u.bytes+b>META_CAP)return false;
   this.sql.exec('INSERT INTO sd_compact(source,sequence,attempt,at,bytes,meta) VALUES(?,?,?,?,?,?)',meta.source,meta.sequence,meta.attempt,now,b,json);
   this.adjust('metadata',b,0);this.adjust('compact',b,1);return true
@@ -83,8 +84,8 @@ export class DiscoveryStore{
    this.adjust('raw',b,1);this.adjust('metadata',b,0);return {status:'retained',reason:m.reason};
   })
  }
- manifest(after,now,limit=16){const t=this.getTrial();if(!t||phase(t,now)==='expired')return [];if(!integer(after)||!integer(limit)||limit<1||limit>32)throw Error('page bound');return this.sql.exec('SELECT id,meta FROM sd_capture WHERE id>? ORDER BY id LIMIT ?',after,limit).toArray().map(r=>({id:r.id,meta:JSON.parse(r.meta)}))}
- chunk(source,hash,part,now){const t=this.getTrial();if(!t||phase(t,now)==='expired'||!t.sources.includes(source)||!hex(hash)||!integer(part)||part>=Math.ceil(BODY_CAP/CHUNK))return null;return this.sql.exec('SELECT body FROM sd_chunk WHERE source=? AND hash=? AND part=?',source,hash,part).toArray()[0]?.body??null}
+ manifest(after,now,limit=16){const t=this.getTrial();if(!t||!['active','frozen'].includes(phase(t,now)))return [];if(!integer(after)||!integer(limit)||limit<1||limit>32)throw Error('page bound');return this.sql.exec('SELECT id,meta FROM sd_capture WHERE id>? ORDER BY id LIMIT ?',after,limit).toArray().map(r=>({id:r.id,meta:JSON.parse(r.meta)}))}
+ chunk(source,hash,part,now){const t=this.getTrial();if(!t||!['active','frozen'].includes(phase(t,now))||!t.sources.includes(source)||!hex(hash)||!integer(part)||part>=Math.ceil(BODY_CAP/CHUNK))return null;return this.sql.exec('SELECT body FROM sd_chunk WHERE source=? AND hash=? AND part=?',source,hash,part).toArray()[0]?.body??null}
  compactPage(after,now,limit=32){if(!integer(after)||!integer(limit)||limit<1||limit>64)throw Error('page bound');return this.sql.exec('SELECT id,meta FROM sd_compact WHERE id>? AND at>? ORDER BY id LIMIT ?',after,now-COMPACT_TTL,limit).toArray().map(r=>({id:r.id,meta:JSON.parse(r.meta)}))}
  // Fixed trial expires logically at deadline even if bounded physical cleanup requires later passes.
  prune(now){const t=this.getTrial();return this.storage.transactionSync(()=>{
